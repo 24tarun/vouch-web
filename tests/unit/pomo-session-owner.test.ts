@@ -2,21 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { describePomoConflict, describePomoOwner } from "../../src/lib/pomodoro-owner.ts";
 
-test("Pomodoro conflicts identify the task, state, and Mac buddy", () => {
+test("Pomodoro conflicts identify the task, state, and device", () => {
     const message = describePomoConflict({
         id: "session-1",
         status: "PAUSED",
         task: { title: "Write release notes" },
         owner: {
             platform: "macos",
-            client_name: "vouch-pomo-buddy-mac",
             device_label: "Tarun’s MacBook",
         },
     });
 
     assert.equal(
         message,
-        "A Pomodoro for “Write release notes” is already paused on Vouch Pomo Buddy on Tarun’s MacBook. End it there before starting another."
+        "A Pomodoro for “Write release notes” is already paused on Tarun’s MacBook. End it there before starting another."
     );
 });
 

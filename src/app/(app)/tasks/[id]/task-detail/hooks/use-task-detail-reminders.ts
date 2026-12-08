@@ -59,7 +59,7 @@ export function useTaskDetailReminders({
     const saveReminderSet = useCallback(async (futureReminderIsos: string[], clearReminderInput: boolean) => {
         if (isActionPending("saveReminders")) return { ok: false as const };
         if (!canManageActionChildren) {
-            toast.error("Reminders can only be edited for active tasks.");
+            toast.error("Reminders can only be edited for active events.");
             return { ok: false as const };
         }
 

@@ -1,5 +1,4 @@
 "use client";
-import { TaskGroupLink } from "@/components/groups/TaskGroupLink";
 import { LinkifiedText } from "@/components/LinkifiedText";
 
 import React, { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -673,7 +672,7 @@ export default function TaskDetailClient({
                 has_proof: false,
                 updated_at: new Date().toISOString(),
             }));
-            toast.success(decision === "APPROVE" ? "Task rectified" : "Rectification declined");
+            toast.success(decision === "APPROVE" ? "Event rectified" : "Rectification declined");
             refreshInBackground();
         } finally {
             setRectificationBusy(false);
@@ -731,13 +730,13 @@ export default function TaskDetailClient({
     async function handlePostpone(newDeadlineIso: string): Promise<boolean> {
         if (isActionPending("postpone")) return false;
         if (isOverdue) {
-            toast.error("Cannot postpone an overdue task.");
+            toast.error("Cannot postpone an overdue event.");
             return false;
         }
 
         const currentDeadline = new Date(taskState.deadline);
         if (Number.isNaN(currentDeadline.getTime()) || currentDeadline.getTime() <= Date.now()) {
-            toast.error("Cannot postpone this task.");
+            toast.error("Cannot postpone this event.");
             return false;
         }
         const selectedDeadline = new Date(newDeadlineIso);
@@ -953,7 +952,6 @@ export default function TaskDetailClient({
             <div className="lg:grid lg:grid-cols-3 lg:gap-8 lg:items-start">
                 <div className="space-y-7 lg:col-span-2">
                     <TaskDetailStatsStrip
-                        groupRow={taskState.user_id === viewerId && taskState.status !== "DELETED" ? <TaskGroupLink task={taskState} /> : undefined}
                         deadline={displayedDeadline}
                         status={taskState.status}
                         formattedFailureCost={displayedFailureCost}
@@ -1028,7 +1026,7 @@ export default function TaskDetailClient({
                                         )}
                                     </>
                                 ) : (
-                                    <p className="text-sm text-violet-200">This task has an open rectification request.</p>
+                                    <p className="text-sm text-violet-200">This event has an open rectification request.</p>
                                 )}
                             </div>
                         </div>
@@ -1430,8 +1428,8 @@ export default function TaskDetailClient({
                                 <Button type="button" variant="ghost" onClick={handleTempDelete}
                                     className={cn("h-12 w-full p-0 border transition-colors justify-center",
                                         TASK_DETAIL_BUTTON_CLASSES.actions.deleteEnabled)}
-                                    title="Delete task"
-                                    aria-label="Delete task">
+                                    title="Delete event"
+                                    aria-label="Delete event">
                                     <Trash2 className="h-5 w-5" />
                                 </Button>
                             )}
@@ -1439,8 +1437,8 @@ export default function TaskDetailClient({
                                 <Button type="button" variant="ghost" onClick={handleSurrender}
                                     className={cn("h-12 w-full p-0 border transition-colors justify-center",
                                         TASK_DETAIL_BUTTON_CLASSES.actions.deleteEnabled)}
-                                    title="Surrender task"
-                                    aria-label="Surrender task">
+                                    title="Surrender event"
+                                    aria-label="Surrender event">
                                     <CircleX className="h-5 w-5" />
                                 </Button>
                             )}
@@ -1736,7 +1734,7 @@ export default function TaskDetailClient({
                             <span className="text-xs font-mono text-slate-400">Reason / supplemental context (optional)</span>
                             <textarea value={rectificationReason} onChange={(event) => setRectificationReason(event.target.value)}
                                 rows={4} maxLength={2000}
-                                placeholder={rectificationTarget === "AI" ? "Recommended: explain what the evidence shows. The original task description stays unchanged." : "Explain why this outcome should be rectified."}
+                                placeholder={rectificationTarget === "AI" ? "Recommended: explain what the evidence shows. The original event description stays unchanged." : "Explain why this outcome should be rectified."}
                                 className="w-full resize-y rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 outline-none focus:border-violet-500" />
                         </label>
                         <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs font-mono text-slate-400 space-y-1">

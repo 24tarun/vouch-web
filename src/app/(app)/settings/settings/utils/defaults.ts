@@ -25,6 +25,8 @@ export interface BuildDefaultsFormDataInput {
     deadlineDueWarningEnabled: boolean;
     voucherCanViewActiveTasksEnabled: boolean;
     alwaysShowActiveTasks: boolean;
+    showFutureTasks: boolean;
+    futureTasksHorizonDays: number | null;
     showPastTasks: boolean;
     defaultRequiresProofForAllTasks: boolean;
     autoSubmitAfterProofUpload: boolean;
@@ -48,6 +50,8 @@ export function buildDefaultsFormData(input: BuildDefaultsFormDataInput): FormDa
     formData.append("deadlineDueWarningEnabled", String(input.deadlineDueWarningEnabled));
     formData.append("voucherCanViewActiveTasksEnabled", String(input.voucherCanViewActiveTasksEnabled));
     formData.append("alwaysShowActiveTasks", String(input.alwaysShowActiveTasks));
+    formData.append("showFutureTasks", String(input.showFutureTasks));
+    formData.append("futureTasksHorizonDays", input.futureTasksHorizonDays == null ? "none" : String(input.futureTasksHorizonDays));
     formData.append("showPastTasks", String(input.showPastTasks));
     formData.append("defaultRequiresProofForAllTasks", String(input.defaultRequiresProofForAllTasks));
     formData.append("autoSubmitAfterProofUpload", String(input.autoSubmitAfterProofUpload));

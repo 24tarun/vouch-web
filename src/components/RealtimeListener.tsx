@@ -5,10 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import {
-    emitRealtimeCommitmentChange,
-    type RealtimeCommitmentChange,
-    type RealtimeCommitmentEventType,
-    type RealtimeCommitmentRow,
     emitRealtimeTaskChange,
     type RealtimeTaskChange,
     type RealtimeTaskEventType,
@@ -23,7 +19,6 @@ function isTaskPatchEnabledPath(pathname: string | null): boolean {
     if (!pathname) return false;
     return (
         pathname === "/tasks" ||
-        pathname.startsWith("/commit") ||
         pathname.startsWith("/tasks/") ||
         pathname.startsWith("/voucher") ||
         pathname.startsWith("/friends")
@@ -53,44 +48,6 @@ function toRealtimeTaskRow(value: unknown): RealtimeTaskRow | null {
     }
 
     return row as RealtimeTaskRow;
-}
-
-function toRealtimeCommitmentEventType(value: unknown): RealtimeCommitmentEventType | null {
-    if (typeof value !== "string") return null;
-    const normalized = value.toUpperCase();
-    if (normalized === "INSERT" || normalized === "UPDATE" || normalized === "DELETE") {
-        return normalized;
-    }
-    return null;
-}
-
-function toRealtimeCommitmentRow(value: unknown): RealtimeCommitmentRow | null {
-    if (!value || typeof value !== "object") return null;
-    const row = value as Partial<RealtimeCommitmentRow>;
-    if (
-        typeof row.id !== "string" ||
-        typeof row.user_id !== "string" ||
-        typeof row.name !== "string" ||
-        typeof row.description !== "string" ||
-        typeof row.status !== "string" ||
-        typeof row.start_date !== "string" ||
-        typeof row.end_date !== "string" ||
-        typeof row.updated_at !== "string"
-    ) {
-        return null;
-    }
-
-    return {
-        id: row.id,
-        user_id: row.user_id,
-        name: row.name,
-        description: row.description,
-        status: row.status,
-        start_date: row.start_date,
-        end_date: row.end_date,
-        created_at: typeof row.created_at === "string" ? row.created_at : row.updated_at,
-        updated_at: row.updated_at,
-    };
 }
 
 interface GoogleCalendarOutboxRow {
@@ -193,22 +150,6 @@ export function RealtimeListener({ userId }: { userId: string }) {
                 receivedAt: Date.now(),
             };
             emitRealtimeTaskChange(change);
-            return eventType;
-        };
-
-        const emitCommitmentChange = (
-            payload: { eventType?: unknown; new?: unknown; old?: unknown }
-        ): RealtimeCommitmentEventType | null => {
-            const eventType = toRealtimeCommitmentEventType(payload.eventType);
-            if (!eventType) return null;
-
-            const change: RealtimeCommitmentChange = {
-                eventType,
-                newRow: toRealtimeCommitmentRow(payload.new),
-                oldRow: toRealtimeCommitmentRow(payload.old),
-                receivedAt: Date.now(),
-            };
-            emitRealtimeCommitmentChange(change);
             return eventType;
         };
 
@@ -325,32 +266,6 @@ export function RealtimeListener({ userId }: { userId: string }) {
                 }
             });
 
-        const commitmentsChannel = supabase
-            .channel("realtime:commitments")
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "commitments",
-                    filter: `user_id=eq.${userId}`,
-                },
-                (payload) => {
-                    if (ENABLE_REALTIME_DEBUG_LOGS) {
-                        console.log("[Realtime][commitments]", payload.eventType, payload.new, payload.old);
-                    }
-                    const eventType = emitCommitmentChange(payload);
-                    const refreshMode =
-                        eventType === "UPDATE" && patchEnabledForPath ? "reconcile" : "fast";
-                    scheduleRefresh(refreshMode);
-                }
-            )
-            .subscribe((status) => {
-                if (ENABLE_REALTIME_DEBUG_LOGS) {
-                    console.log("[Realtime][commitments] subscription:", status);
-                }
-            });
-
         const pomoChannel = supabase
             .channel('realtime:pomo_sessions')
             .on(
@@ -417,7 +332,6 @@ export function RealtimeListener({ userId }: { userId: string }) {
             }
             supabase.removeChannel(tasksChannel);
             supabase.removeChannel(friendsChannel);
-            supabase.removeChannel(commitmentsChannel);
             supabase.removeChannel(pomoChannel);
             supabase.removeChannel(googleCalendarOutboxChannel);
         };

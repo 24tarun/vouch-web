@@ -60,11 +60,12 @@ test("overlapping blocks sit side by side; touching blocks do not overlap", () =
     assert.deepEqual(layout.get("d"), { column: 0, columns: 1 });
 });
 
-test("blocks must be quarter-aligned and end by the deadline", () => {
+test("event intervals support one-minute precision and respect the accountability deadline", () => {
     const start = Date.UTC(2026, 10, 18, 9, 0);
     assert.equal(validateBlockRange(start, start + 2 * Q, start + 2 * Q), null);
     assert.equal(validateBlockRange(start, start + 3 * Q, start + 2 * Q), BLOCK_AFTER_DEADLINE_ERROR);
-    assert.match(validateBlockRange(start + 60_000, start + 2 * Q, Infinity) ?? "", /15-minute/);
+    assert.equal(validateBlockRange(start + 60_000, start + 2 * 60_000, Infinity), null);
+    assert.match(validateBlockRange(start + 30_000, start + 2 * Q, Infinity) ?? "", /whole minutes/);
     assert.match(validateBlockRange(start, start, Infinity) ?? "", /at least/);
 });
 

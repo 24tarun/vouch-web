@@ -1,2 +1,5 @@
 import { redirect } from "next/navigation";
-export default function GroupsPage() { redirect("/tasks?groups=manage"); }
+
+export default function LegacyCommitmentPage() {
+    redirect("/tasks");
+}

@@ -52,6 +52,7 @@ interface TaskDateTimePickerProps {
     onDeadlineValueChange: (value: string) => void;
     onEventStartValueChange: (value: string) => void;
     className?: string;
+    deadlineOnly?: boolean;
 }
 
 export function TaskDateTimePicker({
@@ -60,6 +61,7 @@ export function TaskDateTimePicker({
     onDeadlineValueChange,
     onEventStartValueChange,
     className,
+    deadlineOnly = false,
 }: TaskDateTimePickerProps) {
     const selectedDeadline = fromDateTimeLocalValue(deadlineValue) ?? new Date();
     const selectedDatePart = getDatePartFromLocalDateTime(deadlineValue) || formatDatePart(selectedDeadline);
@@ -177,7 +179,7 @@ export function TaskDateTimePicker({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1 md:content-start">
-                <div>
+                {!deadlineOnly && <div>
                     <div className="mb-1.5 flex items-center justify-between">
                         <label className="text-sm text-slate-400">Start</label>
                         {selectedStartTime && (
@@ -197,9 +199,9 @@ export function TaskDateTimePicker({
                         placeholder="--:--"
                         onChange={commitStartTime}
                     />
-                </div>
+                </div>}
                 <div>
-                    <label className="mb-1.5 block text-sm text-slate-400">End</label>
+                    <label className="mb-1.5 block text-sm text-slate-400">{deadlineOnly ? "Time" : "End"}</label>
                     <CustomTimePicker
                         ariaLabel="End time"
                         value={selectedEndTime}

@@ -501,3 +501,27 @@
     height: 0.4rem;
   }
 }
+
+/* Keep the timeline scrollbar quiet while preserving native scrolling. */
+.calendar-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #020617;
+}
+
+.calendar-scrollbar::-webkit-scrollbar {
+  height: 6px;
+}
+
+.calendar-scrollbar::-webkit-scrollbar-track,
+.calendar-scrollbar::-webkit-scrollbar-corner {
+  background: #020617;
+}
+
+.calendar-scrollbar::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 999px;
+}
+
+.calendar-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

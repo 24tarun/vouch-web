@@ -2,7 +2,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { deleteTaskProof } from "@/lib/task-proof";
 import { enqueueGoogleCalendarOutbox } from "@/lib/google-calendar/sync";
 import { sendNotification } from "@/lib/notifications";
-import { notifyCommitmentRevivedIfNeeded } from "@/actions/commitments";
 
 interface DueResolution {
     task_id: string;
@@ -27,9 +26,7 @@ export async function processDueRectifications(ownerId?: string): Promise<DueRes
         await Promise.allSettled([
             deleteTaskProof(resolution.task_id, `rectification_${resolution.resolution.toLowerCase()}`),
             enqueueGoogleCalendarOutbox(resolution.owner_id, resolution.task_id, "UPSERT"),
-            resolution.resolution === "AUTO_APPROVED"
-                ? notifyCommitmentRevivedIfNeeded(resolution.task_id, taskData.recurrence_rule_id ?? null)
-                : Promise.resolve(),
+
             sendNotification({
                 userId: resolution.owner_id,
                 title: resolution.resolution === "AUTO_APPROVED" ? "Task auto-rectified" : "Rectification expired",

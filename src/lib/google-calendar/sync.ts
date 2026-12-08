@@ -77,7 +77,7 @@ interface GoogleCalendarOutboxPayload {
 
 type GoogleSyncTaskSnapshot = Pick<
     Task,
-    "id" | "user_id" | "title" | "description" | "deadline" | "status" | "updated_at" | "google_sync_for_task" | "google_event_start_at" | "google_event_color_id"
+    "id" | "user_id" | "title" | "description" | "deadline" | "status" | "updated_at" | "google_sync_for_task" | "google_event_start_at" | "google_event_color_id" | "event_start_at" | "event_end_at"
 >;
 
 function getRequiredEnv(name: string): string {
@@ -346,11 +346,12 @@ function buildGoogleEventDescription(task: Pick<Task, "id" | "description">): st
 }
 
 export function buildGoogleEventPayload(
-    task: Pick<Task, "id" | "title" | "description" | "deadline" | "google_event_start_at" | "google_event_color_id">,
+    task: Pick<Task, "id" | "title" | "description" | "deadline" | "google_event_start_at" | "google_event_color_id" | "event_start_at" | "event_end_at">,
     defaultDurationMinutes: number = 60
 ): GoogleCalendarEvent {
     const deadlineAsEnd = new Date(task.deadline);
-    const explicitStart = task.google_event_start_at ? new Date(task.google_event_start_at) : null;
+    const explicitStart = task.event_start_at ? new Date(task.event_start_at) : task.google_event_start_at ? new Date(task.google_event_start_at) : null;
+    const canonicalEnd = task.event_end_at ? new Date(task.event_end_at) : null;
     const colorId = isGoogleEventColorId(task.google_event_color_id) ? task.google_event_color_id : undefined;
     const hasValidExplicitStart = Boolean(
         explicitStart &&
@@ -361,7 +362,7 @@ export function buildGoogleEventPayload(
     const start = hasValidExplicitStart
         ? (explicitStart as Date)
         : deadlineAsEnd;
-    const end = hasValidExplicitStart
+    const end = canonicalEnd && Number.isFinite(canonicalEnd.getTime()) && canonicalEnd > start ? canonicalEnd : hasValidExplicitStart
         ? deadlineAsEnd
         : new Date(start.getTime() + defaultDurationMinutes * 60 * 1000);
 
@@ -388,7 +389,7 @@ export function buildGoogleEventPayload(
 async function googleCreateOrUpdateEvent(
     accessToken: string,
     calendarId: string,
-    task: Pick<Task, "id" | "title" | "description" | "deadline" | "google_event_start_at" | "google_event_color_id">,
+    task: Pick<Task, "id" | "title" | "description" | "deadline" | "google_event_start_at" | "google_event_color_id" | "event_start_at" | "event_end_at">,
     existingEventId?: string,
     defaultDurationMinutes: number = 60
 ): Promise<GoogleCalendarEvent> {
@@ -793,7 +794,7 @@ async function getTaskSnapshotForGoogleSync(
     userId: string
 ): Promise<GoogleSyncTaskSnapshot | null> {
     const { data } = await (supabase.from("tasks") as any)
-        .select("id, user_id, title, description, deadline, status, updated_at, google_sync_for_task, google_event_start_at, google_event_color_id")
+        .select("id, user_id, title, description, deadline, status, updated_at, google_sync_for_task, google_event_start_at, google_event_color_id, event_start_at, event_end_at")
         .eq("id", taskId as any)
         .eq("user_id", userId as any)
         .maybeSingle();

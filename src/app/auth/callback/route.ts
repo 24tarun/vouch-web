@@ -3,10 +3,10 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 function sanitizeNextPath(rawNext: string | null): string {
-    if (!rawNext) return "/tasks";
-    if (!rawNext.startsWith("/")) return "/tasks";
-    if (rawNext.startsWith("//")) return "/tasks";
-    if (rawNext.startsWith("/\\")) return "/tasks";
+    if (!rawNext) return "/calendar";
+    if (!rawNext.startsWith("/")) return "/calendar";
+    if (rawNext.startsWith("//")) return "/calendar";
+    if (rawNext.startsWith("/\\")) return "/calendar";
     return rawNext;
 }
 

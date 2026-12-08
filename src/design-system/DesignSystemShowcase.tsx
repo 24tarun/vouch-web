@@ -1,6 +1,4 @@
 import type { ReactNode } from "react";
-import type { DayStatus } from "@/lib/commitment-status";
-import type { CommitmentStatus } from "@/lib/types";
 import type { TaskStatus } from "@/lib/xstate/task-machine";
 import { STAT_METRIC_PRESETS } from "@/design-system/stat-metrics";
 import { TaskDetailButtonsShowcaseSection } from "@/design-system/task_detail_buttons";
@@ -14,8 +12,6 @@ import {
     VoucherProofRequestBadge,
 } from "@/design-system/badges";
 import { LedgerEntryRow } from "@/components/ledger/LedgerEntryRow";
-import { CommitmentStatusLabel } from "@/components/commitments/CommitmentStatusLabel";
-import { CommitmentDayStrip } from "@/components/CommitmentDayStrip";
 
 const PALETTE = [
     { name: "Slate 950", hex: "#020617", role: "Page background" },
@@ -44,15 +40,15 @@ const ACCENT_GROUPS: { group: string; colors: AccentColor[] }[] = [
     {
         group: "Cyans",
         colors: [
-            { name: "Cyan 400", hex: "#22d3ee", glow: "rgba(34,211,238,0.6)", role: "", usedIn: ["PomodoroTimer", "PomoButton", "CommitmentStatusLabel", "CommitmentCreatorClient", "task-detail-client", "voucher-dashboard-client", "stats/page", "MobileOnboarding", "MobileLanding", "DesktopLanding"] },
+            { name: "Cyan 400", hex: "#22d3ee", glow: "rgba(34,211,238,0.6)", role: "", usedIn: ["PomodoroTimer", "PomoButton", "task-detail-client", "voucher-dashboard-client", "stats/page", "MobileOnboarding", "MobileLanding", "DesktopLanding"] },
         ],
     },
     {
         group: "Greens",
         colors: [
-            { name: "Emerald 400", hex: "#34d399", glow: "rgba(52,211,153,0.5)", role: "", usedIn: ["TaskStatusBadge (MARKED_COMPLETE, ACCEPTED, AUTO_ACCEPTED, AI_ACCEPTED)", "TaskRow (MARKED_COMPLETE, accepted statuses)", "CommitmentStatusLabel", "ReputationBar", "task-detail-client", "DashboardHeaderActions", "login/page", "MobileOnboarding", "MobileLanding", "DesktopLanding"] },
+            { name: "Emerald 400", hex: "#34d399", glow: "rgba(52,211,153,0.5)", role: "", usedIn: ["TaskStatusBadge (MARKED_COMPLETE, ACCEPTED, AUTO_ACCEPTED, AI_ACCEPTED)", "TaskRow (MARKED_COMPLETE, accepted statuses)", "ReputationBar", "task-detail-client", "DashboardHeaderActions", "login/page", "MobileOnboarding", "MobileLanding", "DesktopLanding"] },
             { name: "Lime Green", hex: "#bef264", glow: "rgba(190,242,100,0.6)", role: "", usedIn: ["CompactStatsItem (accepted statuses)", "stats/page (Accepted metric)", "voucher-dashboard-client (accepted history statuses)"] },
-            { name: "Money Green", hex: "#1F8A4C", glow: "rgba(31,138,76,0.72)", role: "", usedIn: ["LedgerEntryRow (currency amounts)", "ledger/page (money numericals)", "CommitmentCard (stake display)", "PreviousMonthsAccordion (totals)"] },
+            { name: "Money Green", hex: "#1F8A4C", glow: "rgba(31,138,76,0.72)", role: "", usedIn: ["LedgerEntryRow (currency amounts)", "ledger/page (money numericals)", "PreviousMonthsAccordion (totals)"] },
         ],
     },
     {
@@ -65,13 +61,13 @@ const ACCENT_GROUPS: { group: string; colors: AccentColor[] }[] = [
         group: "Oranges",
         colors: [
             { name: "Orange 400", hex: "#fb923c", glow: "rgba(251,146,60,0.6)", role: "", usedIn: ["TaskStatusBadge (RECTIFIED)"] },
-            { name: "Orange 500", hex: "#f97316", glow: "rgba(249,115,22,0.6)", role: "", usedIn: ["TaskStatusBadge", "TaskRow", "CompactStatsItem", "task-detail-client", "voucher-dashboard-client", "CommitmentCreatorClient"] },
+            { name: "Orange 500", hex: "#f97316", glow: "rgba(249,115,22,0.6)", role: "", usedIn: ["TaskStatusBadge", "TaskRow", "CompactStatsItem", "task-detail-client", "voucher-dashboard-client"] },
         ],
     },
     {
         group: "Reds",
         colors: [
-            { name: "Red 500", hex: "#ef4444", glow: "rgba(239,68,68,0.6)", role: "", usedIn: ["TaskStatusBadge", "TaskRow", "VoucherBadges", "LedgerEntryRow", "CompactStatsItem", "CommitmentCard", "stats/page", "ledger/page", "task-detail-client", "voucher-dashboard-client", "SignOutMenuForm", "NavLinks", "CommitmentCreatorClient"] },
+            { name: "Red 500", hex: "#ef4444", glow: "rgba(239,68,68,0.6)", role: "", usedIn: ["TaskStatusBadge", "TaskRow", "VoucherBadges", "LedgerEntryRow", "CompactStatsItem", "stats/page", "ledger/page", "task-detail-client", "voucher-dashboard-client", "SignOutMenuForm", "NavLinks"] },
             { name: "Wine Red", hex: "#5B0A1E", glow: "rgba(91,10,30,0.8)", role: "", usedIn: ["TaskStatusBadge (SETTLED)", "TaskRow (SETTLED)"] },
         ],
     },
@@ -107,13 +103,6 @@ const TASK_STATUS_GROUPS: {
     },
 ];
 
-const COMMITMENT_STATUSES: { status: CommitmentStatus; label: string }[] = [
-    { status: "DRAFT", label: "Not yet activated" },
-    { status: "ACTIVE", label: "In progress" },
-    { status: "COMPLETED", label: "All tasks passed" },
-    { status: "FAILED", label: "One or more tasks failed" },
-];
-
 const LEDGER_TYPES: {
     id: string;
     entryType: string;
@@ -126,15 +115,6 @@ const LEDGER_TYPES: {
     { id: "rectified", entryType: "rectified", amountCents: -500, description: "Reversal when voucher authorises a rectification" },
     { id: "timeout", entryType: "voucher_timeout_penalty", amountCents: 30, description: "Charged to voucher for not responding in time" },
     { id: "override", entryType: "override", amountCents: -500, description: "Owner override that cancels a failure charge" },
-];
-
-const DAY_STATUS_LABELS: { status: DayStatus | "selected" | "current"; label: string }[] = [
-    { status: "selected", label: "Selected" },
-    { status: "current", label: "Current" },
-    { status: "passed", label: "Passed" },
-    { status: "failed", label: "Failed" },
-    { status: "pending", label: "Pending" },
-    { status: "future", label: "Future" },
 ];
 
 const ACTIVITY_STEPPER_STATUSES: TaskStatus[] = [
@@ -195,16 +175,6 @@ function SectionDescription({ children }: { children: ReactNode }) {
     return <p className="text-sm text-slate-500 leading-relaxed">{children}</p>;
 }
 
-function toDateOnly(date: Date): string {
-    return date.toISOString().slice(0, 10);
-}
-
-function addDays(base: Date, offset: number): Date {
-    const next = new Date(base);
-    next.setUTCDate(next.getUTCDate() + offset);
-    return next;
-}
-
 function addMinutes(base: Date, offset: number): Date {
     const next = new Date(base);
     next.setMinutes(next.getMinutes() + offset);
@@ -237,17 +207,8 @@ function sectionItemLabel(section: number, item: number): string {
 
 export function DesignSystemShowcase() {
     const today = new Date();
-    const stripStart = toDateOnly(addDays(today, -4));
-    const stripEnd = toDateOnly(addDays(today, 2));
-    const selectedDate = toDateOnly(addDays(today, -2));
     const activityTimelineStart = new Date(today);
     activityTimelineStart.setHours(0, 0, 0, 0);
-    const stripDayStatuses: { date: string; status: DayStatus }[] = [
-        { date: toDateOnly(addDays(today, -4)), status: "passed" },
-        { date: toDateOnly(addDays(today, -3)), status: "pending" },
-        { date: toDateOnly(addDays(today, -2)), status: "failed" },
-        { date: toDateOnly(addDays(today, -1)), status: "passed" },
-    ];
     const section4StatusCount = TASK_STATUS_GROUPS.reduce((sum, group) => sum + group.statuses.length, 0);
     const activityTimelineTimestamps = ACTIVITY_STEPPER_ITEMS.map((_, index) =>
         formatDateTimeDdMmYyyy24h(addMinutes(activityTimelineStart, index * 37))
@@ -259,7 +220,7 @@ export function DesignSystemShowcase() {
                 <h1 className="text-4xl font-bold text-white tracking-tight">Design System</h1>
                 <p className="text-sm text-slate-500 max-w-lg">
                     The complete visual language for Vouch. Colour palette, accent tokens, glow effects,
-                    status systems, badge components, ledger rows, commitment components, and typography.
+                    status systems, badge components, ledger rows, and typography.
                 </p>
             </div>
 
@@ -442,45 +403,7 @@ export function DesignSystemShowcase() {
             </section>
 
             <section className="space-y-6">
-                <SectionTitle>6. Commitment Statuses</SectionTitle>
-                <SectionDescription>
-                    Uses the same commitment status label component as commitment cards.
-                </SectionDescription>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-2">
-                    {COMMITMENT_STATUSES.map((c, index) => (
-                        <div key={c.status} className="space-y-2 py-3 px-4">
-                            <p className="text-[10px] font-mono text-slate-500">{sectionItemLabel(6, index + 1)}</p>
-                            <CommitmentStatusLabel status={c.status} className="text-2xl font-light" />
-                            <p className="text-[10px] text-slate-600">{c.label}</p>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
-            <section className="space-y-6">
-                <SectionTitle>7. Commitment Day Strip</SectionTitle>
-                <SectionDescription>
-                    Uses the real CommitmentDayStrip component with sample day-status data.
-                </SectionDescription>
-                <div className="pt-2">
-                    <CommitmentDayStrip
-                        startDate={stripStart}
-                        endDate={stripEnd}
-                        dayStatuses={stripDayStatuses}
-                        selectedDate={selectedDate}
-                    />
-                </div>
-                <div className="flex flex-wrap gap-x-6 gap-y-2">
-                    {DAY_STATUS_LABELS.map((item, index) => (
-                        <span key={item.status} className="text-[10px] uppercase tracking-wider text-slate-500">
-                            {sectionItemLabel(7, index + 1)} {item.label}
-                        </span>
-                    ))}
-                </div>
-            </section>
-
-            <section className="space-y-6">
-                <SectionTitle>8. Typography</SectionTitle>
+                <SectionTitle>6. Typography</SectionTitle>
                 <SectionDescription>
                     Text styles used across the app. System font stack for UI, monospace for data and metrics.
                 </SectionDescription>
@@ -499,17 +422,17 @@ export function DesignSystemShowcase() {
                         <div key={i} className="flex items-baseline justify-between gap-6 py-2 border-b border-slate-900/50 last:border-0">
                             <p className={t.className}>{t.sample}</p>
                             <p className="text-[10px] text-slate-600 font-mono shrink-0 text-right">
-                                {sectionItemLabel(8, i + 1)} {t.spec}
+                                {sectionItemLabel(6, i + 1)} {t.spec}
                             </p>
                         </div>
                     ))}
                 </div>
             </section>
 
-            <TaskDetailButtonsShowcaseSection sectionNumber={9} sectionItemLabel={sectionItemLabel} />
+            <TaskDetailButtonsShowcaseSection sectionNumber={7} sectionItemLabel={sectionItemLabel} />
 
             <section className="space-y-6">
-                <SectionTitle>10. Activity Stepper</SectionTitle>
+                <SectionTitle>8. Activity Stepper</SectionTitle>
                 <SectionDescription>
                     Sample timeline of task statuses and distinct activity events (deduplicated), shown for visual styling reference.
                 </SectionDescription>

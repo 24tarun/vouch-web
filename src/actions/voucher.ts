@@ -22,10 +22,6 @@ import {
     getVoucherPendingDisplayType,
     isVoucherPendingActionable,
 } from "@/lib/voucher-pending-state";
-import {
-    notifyCommitmentFailureIfNeeded,
-    notifyCommitmentRevivedIfNeeded,
-} from "@/actions/commitments";
 import { revalidateTaskAndSocialSurfaces } from "@/actions/tasks/helpers";
 import { runTaskCommand } from "@/actions/tasks/command";
 
@@ -156,7 +152,6 @@ export async function voucherDeny(taskId: string) {
         });
     }
 
-    await notifyCommitmentFailureIfNeeded(taskId, typedTask.recurrence_rule_id ?? null);
 
     refreshVoucherDecisionSurfaces(taskId, typedTask.user_id, user.id);
     return { success: true };
@@ -271,7 +266,6 @@ export async function authorizeRectify(taskId: string) {
     if (error) return { error: error.message };
 
     await enqueueGoogleCalendarUpsert((task as any).user_id, taskId);
-    await notifyCommitmentRevivedIfNeeded(taskId, (task as any).recurrence_rule_id ?? null);
     await sendNotification({
         userId: (task as any).user_id,
         title: "Task rectified",
@@ -283,7 +277,6 @@ export async function authorizeRectify(taskId: string) {
     });
 
     revalidatePath("/friends");
-    revalidatePath("/commit");
     revalidatePath(`/tasks/${taskId}`);
     return { success: true };
 }

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getGroups } from "@/actions/groups";
+import { readFutureTaskVisibility } from "@/lib/future-task-visibility";
 import { unstable_noStore as noStore } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { Task } from "@/lib/types";
@@ -38,14 +38,13 @@ export default async function DashboardPage() {
         "SURRENDERED",
         "RECTIFIED",
         "SETTLED",
-        "DELETED",
     ];
 
     const [friends, rawProfileDefaults, activeTasks, completedTasksResult, reputationScore] = await Promise.all([
         getFriends(),
         supabase
             .from("profiles")
-            .select("currency, default_failure_cost_cents, default_voucher_id, default_requires_proof_for_all_tasks, default_pomo_duration_minutes, default_event_duration_minutes, default_task_deadline_time, deadline_one_hour_warning_enabled, deadline_final_warning_enabled, web_notifications_enabled, username, hide_tips, always_show_active_tasks, show_past_tasks, auto_submit_after_proof_upload, timezone")
+            .select("currency, default_failure_cost_cents, default_voucher_id, default_requires_proof_for_all_tasks, default_pomo_duration_minutes, default_event_duration_minutes, default_task_deadline_time, deadline_one_hour_warning_enabled, deadline_final_warning_enabled, web_notifications_enabled, username, hide_tips, always_show_active_tasks, show_future_tasks, future_tasks_horizon_days, show_past_tasks, auto_submit_after_proof_upload, timezone")
             .eq("id", userId || "")
             .maybeSingle()
             .then((result) => { console.log("[tasks/page] profileDefaults result:", JSON.stringify(result)); return result.data; }),
@@ -76,6 +75,8 @@ export default async function DashboardPage() {
         username: string | null;
         hide_tips: boolean | null;
         always_show_active_tasks: boolean | null;
+        show_future_tasks: boolean | null;
+        future_tasks_horizon_days: number | null;
         show_past_tasks: boolean | null;
         auto_submit_after_proof_upload: boolean | null;
     } | null;
@@ -105,6 +106,7 @@ export default async function DashboardPage() {
         (user?.email?.split("@")[0] ?? "there");
     const initialHideTips = profileDefaults?.hide_tips ?? false;
     const alwaysShowActiveTasks = profileDefaults?.always_show_active_tasks ?? false;
+    const futureTaskVisibility = readFutureTaskVisibility(profileDefaults);
     const showPastTasks = profileDefaults?.show_past_tasks ?? true;
     const autoSubmitAfterProofUpload = profileDefaults?.auto_submit_after_proof_upload ?? true;
 
@@ -113,8 +115,7 @@ export default async function DashboardPage() {
     const dedupedActiveTasks = (((activeTasks as Task[]) || []).filter(
         (task) => !completedTaskIds.has(task.id)
     ));
-    const initialGroups = await getGroups().catch(() => []);
-    const initialTasks = [...new Map([...initialGroups.flatMap(group => group.members.filter(task => ["ACTIVE", "POSTPONED"].includes(task.status))), ...dedupedActiveTasks, ...completedTasks].map(task => [task.id, task])).values()];
+    const initialTasks = [...dedupedActiveTasks, ...completedTasks];
     const initialTaskIds = initialTasks.map((task) => task.id);
 
     const subtasksByParent = new Map<string, NonNullable<Task["subtasks"]>>();
@@ -164,12 +165,10 @@ export default async function DashboardPage() {
         ),
         pomo_total_seconds: pomoTotalSecondsByTask.get(task.id) || 0,
         completion_proof: proofByTaskId.get(task.id) || null,
-        commitment_proof_required: false,
     }));
 
     return (
         <Suspense><DashboardClient
-            initialGroups={initialGroups}
             timezone={profileDefaults?.timezone}
             initialTasks={initialTasksWithSubtasks}
             friends={friends}
@@ -187,6 +186,7 @@ export default async function DashboardPage() {
             username={username}
             initialHideTips={initialHideTips}
             alwaysShowActiveTasks={alwaysShowActiveTasks}
+            futureTaskVisibility={futureTaskVisibility}
             showPastTasks={showPastTasks}
             reputationScore={reputationScore}
             autoSubmitAfterProofUpload={autoSubmitAfterProofUpload}

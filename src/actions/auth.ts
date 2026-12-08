@@ -1,5 +1,6 @@
 "use server";
 
+import { MAX_FUTURE_TASKS_HORIZON_DAYS, MIN_FUTURE_TASKS_HORIZON_DAYS } from "@/lib/future-task-visibility";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -461,6 +462,8 @@ export async function updateUserDefaults(formData: FormData) {
     const voucherCanViewActiveTasksEnabledRaw = formData.get("voucherCanViewActiveTasksEnabled");
     const alwaysShowActiveTasksRaw = formData.get("alwaysShowActiveTasks");
     const showPastTasksRaw = formData.get("showPastTasks");
+    const showFutureTasksRaw = formData.get("showFutureTasks");
+    const futureTasksHorizonDaysRaw = formData.get("futureTasksHorizonDays");
     const defaultRequiresProofForAllTasksRaw = formData.get("defaultRequiresProofForAllTasks");
     const autoSubmitAfterProofUploadRaw = formData.get("autoSubmitAfterProofUpload");
     const webNotificationsEnabledRaw = formData.get("webNotificationsEnabled");
@@ -600,6 +603,25 @@ export async function updateUserDefaults(formData: FormData) {
             return { error: "Always-show active tasks toggle value is invalid." };
         }
         alwaysShowActiveTasks = alwaysShowActiveTasksRaw === "true";
+    }
+    let showFutureTasks: boolean | undefined;
+    if (showFutureTasksRaw != null && showFutureTasksRaw !== "") {
+        if (showFutureTasksRaw !== "true" && showFutureTasksRaw !== "false") {
+            return { error: "Show future tasks toggle value is invalid." };
+        }
+        showFutureTasks = showFutureTasksRaw === "true";
+    }
+    let futureTasksHorizonDays: number | null | undefined;
+    if (futureTasksHorizonDaysRaw != null && futureTasksHorizonDaysRaw !== "") {
+        if (futureTasksHorizonDaysRaw === "none") {
+            futureTasksHorizonDays = null;
+        } else {
+            const parsed = Number(futureTasksHorizonDaysRaw);
+            if (!Number.isInteger(parsed) || parsed < MIN_FUTURE_TASKS_HORIZON_DAYS || parsed > MAX_FUTURE_TASKS_HORIZON_DAYS) {
+                return { error: `Future task days must be between ${MIN_FUTURE_TASKS_HORIZON_DAYS} and ${MAX_FUTURE_TASKS_HORIZON_DAYS}.` };
+            }
+            futureTasksHorizonDays = parsed;
+        }
     }
     let showPastTasks: boolean | undefined;
     if (showPastTasksRaw != null && showPastTasksRaw !== "") {
@@ -761,6 +783,12 @@ export async function updateUserDefaults(formData: FormData) {
     }
     if (showPastTasks !== undefined) {
         profileUpdate.show_past_tasks = showPastTasks;
+    }
+    if (showFutureTasks !== undefined) {
+        profileUpdate.show_future_tasks = showFutureTasks;
+    }
+    if (futureTasksHorizonDays !== undefined) {
+        profileUpdate.future_tasks_horizon_days = futureTasksHorizonDays;
     }
     if (defaultRequiresProofForAllTasks !== undefined) {
         profileUpdate.default_requires_proof_for_all_tasks = defaultRequiresProofForAllTasks;

@@ -1,7 +1,6 @@
 import { schedules } from "@trigger.dev/sdk/v3";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enqueueGoogleCalendarOutbox } from "@/lib/google-calendar/sync";
-import { notifyCommitmentFailureIfNeeded } from "@/actions/commitments";
 import { SYSTEM_ACTOR_PROFILE_ID } from "@/lib/system-actor";
 import { claimTasksByIdsAndStatus } from "@/trigger/claim-utils";
 import { getDeadlineMissCutoffIso, isDeadlineMissEligible } from "@/lib/deadline-miss-window";
@@ -115,11 +114,6 @@ export const deadlineFail = schedules.task({
                 await enqueueGoogleCalendarOutbox(task.user_id, task.id, "UPSERT");
             } catch (error) {
                 console.error(`Failed to enqueue Google finalize for task ${task.id}:`, error);
-            }
-            try {
-                await notifyCommitmentFailureIfNeeded(task.id, task.recurrence_rule_id ?? null);
-            } catch (error) {
-                console.error(`Failed to notify commitment failure for task ${task.id}:`, error);
             }
         }));
 

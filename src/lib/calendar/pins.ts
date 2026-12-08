@@ -1,5 +1,4 @@
 import type { CalendarTask } from "@/lib/calendar/types";
-import { isEventTask } from "@/lib/calendar/types";
 
 const DEADLINE_GRACE_MS = 60 * 1000;
 
@@ -11,7 +10,7 @@ export function getPinLockReason(
         return task.status === "POSTPONED" ? "Already postponed once" : "Task is no longer active";
     }
     if (task.postponed_at) return "Already postponed once";
-    if (isEventTask(task)) return task.is_strict ? "Strict tasks are locked" : "Events are locked";
+    if (task.google_sync_for_task || task.is_strict) return task.is_strict ? "Strict tasks are locked" : "Events are locked";
     if (Date.parse(task.deadline) + DEADLINE_GRACE_MS <= now.getTime()) return "Deadline has passed";
     return null;
 }

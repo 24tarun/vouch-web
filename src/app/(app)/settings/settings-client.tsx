@@ -14,6 +14,12 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { GlassToggle } from "@/components/GlassToggle";
+import {
+    clampHorizonDays,
+    DEFAULT_FUTURE_TASKS_HORIZON_DAYS,
+    MAX_FUTURE_TASKS_HORIZON_DAYS,
+    MIN_FUTURE_TASKS_HORIZON_DAYS,
+} from "@/lib/future-task-visibility";
 import { deleteAccount, getActiveVoucherTasks, updateUserDefaults, updateUsername } from "@/actions/auth";
 import { exportUserData } from "@/actions/export";
 import {
@@ -212,6 +218,13 @@ export default function SettingsClient({
     const [showPastTasks, setShowPastTasks] = useState(
         profile.show_past_tasks ?? true
     );
+    const [showFutureTasks, setShowFutureTasks] = useState(
+        profile.show_future_tasks ?? true
+    );
+    const [futureTasksHorizonDays, setFutureTasksHorizonDays] = useState<number | null>(
+        profile.future_tasks_horizon_days ?? null
+    );
+    const [futureTasksHorizonDraft, setFutureTasksHorizonDraft] = useState<string | null>(null);
     const [defaultRequiresProofForAllTasks, setDefaultRequiresProofForAllTasks] = useState(
         profile.default_requires_proof_for_all_tasks ?? false
     );
@@ -311,6 +324,8 @@ export default function SettingsClient({
                 deadlineDueWarningEnabled,
                 voucherCanViewActiveTasksEnabled,
                 alwaysShowActiveTasks,
+                showFutureTasks,
+                futureTasksHorizonDays,
                 showPastTasks,
                 defaultRequiresProofForAllTasks,
                 autoSubmitAfterProofUpload,
@@ -332,6 +347,8 @@ export default function SettingsClient({
             deadlineDueWarningEnabled,
             voucherCanViewActiveTasksEnabled,
             alwaysShowActiveTasks,
+            showFutureTasks,
+            futureTasksHorizonDays,
             showPastTasks,
             defaultRequiresProofForAllTasks,
             autoSubmitAfterProofUpload,
@@ -653,6 +670,8 @@ export default function SettingsClient({
                     deadlineDueWarningEnabled,
                     voucherCanViewActiveTasksEnabled,
                     alwaysShowActiveTasks,
+                    showFutureTasks,
+                    futureTasksHorizonDays,
                     showPastTasks,
                     defaultRequiresProofForAllTasks,
                     autoSubmitAfterProofUpload,
@@ -1461,19 +1480,70 @@ export default function SettingsClient({
                         </div>
                     </div>
 
-                    <div className="py-4">
+                    <div className="py-4 space-y-4">
                         <div className="flex items-center gap-4">
                             <div className="flex-1 min-w-0 space-y-1">
-                                <Label htmlFor="alwaysShowActiveTasks" className="text-slate-200">
-                                    Always show future tasks
+                                <Label htmlFor="showFutureTasks" className="text-slate-200">
+                                    Show future tasks
                                 </Label>
                             </div>
                             <GlassToggle
-                                id="alwaysShowActiveTasks"
-                                checked={alwaysShowActiveTasks}
-                                onChange={setAlwaysShowActiveTasks}
+                                id="showFutureTasks"
+                                checked={showFutureTasks}
+                                onChange={setShowFutureTasks}
                             />
                         </div>
+                        {showFutureTasks && (
+                            <div className="ml-4 space-y-4 border-l border-slate-800 pl-4">
+                                <div className="flex items-center gap-4">
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                        <Label htmlFor="futureTasksMuted" className="text-slate-300">
+                                            Show future tasks with 0.50 opacity
+                                        </Label>
+                                    </div>
+                                    <GlassToggle
+                                        id="futureTasksMuted"
+                                        checked={!alwaysShowActiveTasks}
+                                        onChange={(muted) => setAlwaysShowActiveTasks(!muted)}
+                                    />
+                                </div>
+                                <div className="flex items-center gap-4">
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                        <Label htmlFor="futureTasksHorizon" className="text-slate-300">
+                                            Don&apos;t show future tasks beyond {futureTasksHorizonDays ?? DEFAULT_FUTURE_TASKS_HORIZON_DAYS} days
+                                        </Label>
+                                    </div>
+                                    <GlassToggle
+                                        id="futureTasksHorizon"
+                                        checked={futureTasksHorizonDays != null}
+                                        onChange={(limit) => setFutureTasksHorizonDays(limit ? DEFAULT_FUTURE_TASKS_HORIZON_DAYS : null)}
+                                    />
+                                </div>
+                                {futureTasksHorizonDays != null && (
+                                    <div className="flex items-center gap-4">
+                                        <Label htmlFor="futureTasksHorizonDays" className="flex-1 text-slate-400">
+                                            Number of days
+                                        </Label>
+                                        <Input
+                                            id="futureTasksHorizonDays"
+                                            type="number"
+                                            inputMode="numeric"
+                                            min={MIN_FUTURE_TASKS_HORIZON_DAYS}
+                                            max={MAX_FUTURE_TASKS_HORIZON_DAYS}
+                                            className="w-24 text-center"
+                                            value={futureTasksHorizonDraft ?? String(futureTasksHorizonDays)}
+                                            onChange={(event) => setFutureTasksHorizonDraft(event.target.value)}
+                                            onBlur={() => {
+                                                if (futureTasksHorizonDraft != null) {
+                                                    setFutureTasksHorizonDays(clampHorizonDays(Number(futureTasksHorizonDraft || futureTasksHorizonDays)));
+                                                    setFutureTasksHorizonDraft(null);
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <div className="py-4">

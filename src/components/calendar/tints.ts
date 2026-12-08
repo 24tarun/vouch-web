@@ -1,6 +1,27 @@
 import type { TaskStatus } from "@/lib/xstate/task-machine";
 
-export type CalendarStatus = TaskStatus | "GHOST";
+export type CalendarStatus = TaskStatus;
+
+export const BLOCK_COLORS = [
+    { name: "blue", hex: "#2563eb" },
+    { name: "red", hex: "#dc2626" },
+    { name: "yellow", hex: "#fbbf24" },
+    { name: "green", hex: "#34d399" },
+    { name: "purple", hex: "#a78bfa" },
+    { name: "orange", hex: "#fb923c" },
+    { name: "brown", hex: "#b98968" },
+    { name: "pink", hex: "#f472b6" },
+] as const;
+
+export function blockFillColor(color: string | null): string {
+    if (color === "teal") return "#2dd4bf";
+    if (color === "slate") return "#94a3b8";
+    return BLOCK_COLORS.find((entry) => entry.name === color)?.hex ?? BLOCK_COLORS[0].hex;
+}
+
+export function blockHasDarkFill(color: string | null): boolean {
+    return color === "blue" || color === "red" || color === null;
+}
 
 export function statusDotClass(status: CalendarStatus): string {
     switch (status) {
@@ -29,8 +50,6 @@ export function statusDotClass(status: CalendarStatus): string {
         case "MISSED":
         case "SURRENDERED":
             return "bg-red-500";
-        case "GHOST":
-            return "bg-slate-500";
         default:
             return "bg-slate-400";
     }
@@ -67,8 +86,6 @@ export function statusFillColor(status: CalendarStatus): string {
         case "MISSED":
         case "SURRENDERED":
             return "#ef4444";
-        case "GHOST":
-            return "#64748b";
         default:
             return "#94a3b8";
     }

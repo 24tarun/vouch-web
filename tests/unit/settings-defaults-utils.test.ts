@@ -50,6 +50,8 @@ test("buildDefaultsFormData writes expected server keys", () => {
         deadlineDueWarningEnabled: true,
         voucherCanViewActiveTasksEnabled: false,
         alwaysShowActiveTasks: true,
+        showFutureTasks: true,
+        futureTasksHorizonDays: 14,
         showPastTasks: false,
         defaultRequiresProofForAllTasks: false,
         autoSubmitAfterProofUpload: true,
@@ -66,6 +68,8 @@ test("buildDefaultsFormData writes expected server keys", () => {
     assert.equal(form.get("autoSubmitAfterProofUpload"), "true");
     assert.equal(form.get("alwaysShowActiveTasks"), "true");
     assert.equal(form.get("showPastTasks"), "false");
+    assert.equal(form.get("showFutureTasks"), "true");
+    assert.equal(form.get("futureTasksHorizonDays"), "14");
     assert.equal(form.get("deadlineDueWarningEnabled"), "true");
     assert.notEqual(form.get("defaultVoucherId"), null);
 });

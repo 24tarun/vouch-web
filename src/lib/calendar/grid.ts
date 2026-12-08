@@ -135,8 +135,8 @@ export const BLOCK_AFTER_DEADLINE_ERROR = "A block cannot end after the task dea
 
 export function validateBlockRange(startMs: number, endMs: number, deadlineMs: number): string | null {
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "Invalid block time.";
-    if (startMs % SLOT_MS !== 0 || endMs % SLOT_MS !== 0) return "Blocks must align to 15-minute steps.";
-    if (endMs <= startMs) return "A block must be at least 15 minutes.";
+    if (startMs % 60_000 !== 0 || endMs % 60_000 !== 0) return "Events must align to whole minutes.";
+    if (endMs - startMs < 60_000) return "An event must be at least one minute.";
     if (endMs - startMs > 24 * 60 * 60 * 1000) return "A block cannot be longer than 24 hours.";
     if (Number.isFinite(deadlineMs) && endMs > deadlineMs) return BLOCK_AFTER_DEADLINE_ERROR;
     return null;

@@ -1,10 +1,8 @@
 import * as auth from "@/actions/auth";
 import * as calendar from "@/actions/calendar";
-import * as commitments from "@/actions/commitments";
 import * as dataExport from "@/actions/export";
 import * as friends from "@/actions/friends";
 import * as googleCalendar from "@/actions/google-calendar";
-import * as groups from "@/actions/groups";
 import * as ledger from "@/actions/ledger";
 import * as rectification from "@/actions/rectification";
 import * as reputation from "@/actions/reputation";
@@ -23,7 +21,7 @@ type Action = (...args: unknown[]) => Promise<unknown>;
 
 export const INTEGRATION_ACTIONS: Record<string, Action> = Object.fromEntries(
     Object.entries({
-        ...auth, ...calendar, ...commitments, ...dataExport, ...friends, ...googleCalendar, ...groups,
+        ...auth, ...calendar, ...dataExport, ...friends, ...googleCalendar,
         ...ledger, ...rectification, ...reputation, ...tasks, ...pomodoro, ...recurrence, ...voucher,
     }).filter(([name, value]) => typeof value === "function" && !BLOCKED.has(name))
 ) as Record<string, Action>;

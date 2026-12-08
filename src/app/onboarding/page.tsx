@@ -9,7 +9,7 @@ export default async function OnboardingPage() {
     } = await supabase.auth.getUser();
 
     if (user) {
-        redirect("/tasks");
+        redirect("/calendar");
     }
 
     return <MobileOnboarding />;

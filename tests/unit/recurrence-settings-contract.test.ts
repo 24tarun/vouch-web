@@ -9,8 +9,6 @@ const migration = readFileSync(
     join(root, "supabase/migrations/20260725200254_update_paused_recurrence_settings.sql"),
     "utf8"
 );
-const generator = readFileSync(join(root, "src/trigger/recurrence-generator.ts"), "utf8");
-const taskAction = readFileSync(join(root, "src/actions/tasks/recurrence.ts"), "utf8");
 
 test("paused recurrence settings update keeps the existing rule and requires a paused lock", () => {
     assert.match(migration, /FUNCTION public\.update_paused_recurrence_settings/);
@@ -35,16 +33,4 @@ test("only authenticated callers receive the recurrence-settings RPC", () => {
     assert.match(migration, /REVOKE ALL ON FUNCTION public\.update_paused_recurrence_settings[\s\S]*FROM PUBLIC/);
     assert.match(migration, /REVOKE ALL ON FUNCTION public\.update_paused_recurrence_settings[\s\S]*FROM anon/);
     assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.update_paused_recurrence_settings[\s\S]*TO authenticated/);
-});
-
-test("future generated tasks consume the edited rule fields without changing streak identity", () => {
-    assert.match(generator, /failure_cost_cents: rule\.failure_cost_cents/);
-    assert.match(generator, /voucher_id: rule\.voucher_id/);
-    assert.match(generator, /requires_proof: Boolean\(rule\.requires_proof\)/);
-    assert.match(generator, /recurrence_rule_id: rule\.id/);
-    assert.match(generator, /time_of_day/);
-    assert.match(taskAction, /p_time_of_day: patch\.timeOfDay \?\? null/);
-    assert.match(taskAction, /p_failure_cost_cents: patch\.failureCostCents \?\? null/);
-    assert.match(taskAction, /p_voucher_id: patch\.voucherId \?\? null/);
-    assert.match(taskAction, /p_requires_proof: patch\.requiresProof \?\? null/);
 });

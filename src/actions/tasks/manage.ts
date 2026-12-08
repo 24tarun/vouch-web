@@ -6,7 +6,6 @@ import { createClient } from "@/lib/supabase/server";
 import { type TaskStatus } from "@/lib/xstate/task-machine";
 import { isOwnerTempDeletableStatus, getOwnerDeleteRemainingMs } from "@/lib/task-delete-window";
 import { resolveWebUserClientInstanceId } from "@/lib/user-client-instance";
-import { notifyCommitmentFailureIfNeeded } from "@/actions/commitments";
 import { runTaskCommand } from "./command";
 import {
     invalidateActiveTasksCache,
@@ -128,7 +127,6 @@ export async function surrenderTask(taskId: string) {
     if (!command.success || !command.task) return { error: command.success ? "Task could not be surrendered" : command.message };
     const data = command.task as any;
 
-    await notifyCommitmentFailureIfNeeded(taskId, data.recurrence_rule_id ?? null);
 
     invalidateActiveTasksCache(user.id);
     invalidatePendingVoucherRequestsCache(data.voucher_id);

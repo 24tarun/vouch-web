@@ -1,18 +1,11 @@
 "use client";
 
-import { useGroups } from "@/components/groups/use-groups";
-import { GroupTitleRow } from "@/components/groups/GroupTitleRow";
-import { DeleteGroupDialog } from "@/components/groups/DeleteGroupDialog";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { buildGroupDashboard, belongsToGroup, groupDate, isGroupActionable, type DashboardEntry, type ResolvedGroup } from "@/lib/groups/dashboard";
-import { getEffectiveTaskStatus } from "@/lib/groups/effective-status";
-import { sortDashboardTasks } from "@/lib/groups/sort";
-import { fromZonedTime } from "date-fns-tz";
-import { getGroupTaskHistory, linkTaskToGroup } from "@/actions/groups";
+import { filterFutureTasks, type FutureTaskVisibility } from "@/lib/future-task-visibility";
+import { getTaskHistory } from "@/actions/tasks/history";
 import { fireCompletionConfetti } from "@/lib/confetti";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import {
     createTask,
@@ -72,7 +65,6 @@ interface ProofUploadTarget {
 }
 
 interface DashboardClientProps {
-    initialGroups?: ResolvedGroup[];
     timezone?: string | null;
     initialTasks: Task[];
     friends: Profile[];
@@ -90,10 +82,13 @@ interface DashboardClientProps {
     username: string;
     initialHideTips: boolean;
     alwaysShowActiveTasks: boolean;
+    futureTaskVisibility?: FutureTaskVisibility;
     showPastTasks?: boolean;
     reputationScore: ReputationScoreData | null;
     autoSubmitAfterProofUpload: boolean;
 }
+
+const DEFAULT_FUTURE_TASK_VISIBILITY: FutureTaskVisibility = { showFutureTasks: true, horizonDays: null };
 
 function isDashboardActiveStatus(status: Task["status"]): boolean {
     return status === "ACTIVE" || status === "POSTPONED";
@@ -192,7 +187,6 @@ function buildCreateTaskFormData(payload: TaskInputCreatePayload): FormData {
 }
 
 export default function DashboardClient({
-    initialGroups = [],
     timezone,
     initialTasks,
     friends,
@@ -209,23 +203,17 @@ export default function DashboardClient({
     userId,
     initialHideTips,
     alwaysShowActiveTasks,
+    futureTaskVisibility = DEFAULT_FUTURE_TASK_VISIBILITY,
     showPastTasks = true,
     reputationScore,
     autoSubmitAfterProofUpload,
 }: DashboardClientProps) {
     const router = useRouter();
-    const params = useSearchParams();
-    const targetGroupId = params.get('createTaskInGroup') || undefined;
-    const sourceGroupTaskId = params.get('groupTaskId') || undefined;
-    const { groups, loading: loadingGroups, error: groupError, refresh: refreshGroups, nowMs: groupNowMs } = useGroups(initialGroups, userId, timezone || undefined);
-    const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-    const [deleteGroupId, setDeleteGroupId] = useState<string | null>(null);
     const [olderHistory, setOlderHistory] = useState<Task[]>([]);
     const [hasMoreHistory, setHasMoreHistory] = useState(initialTasks.filter(task => !isDashboardActiveStatus(task.status)).length >= MAX_COMPLETED_TASKS);
     const [loadingHistory, setLoadingHistory] = useState(false);
     const historyCursor = useRef<{ updated_at: string; id: string } | null>(null);
     const historyLock = useRef(false);
-    const dashboardEntriesRef = useRef<ReturnType<typeof buildGroupDashboard>>({ dueSoon: [], future: [], past: [] });
     const supabase = useMemo(() => createBrowserSupabaseClient(), []);
     const [, startRefreshTransition] = useTransition();
     const split = useMemo(() => splitTasks(initialTasks), [initialTasks]);
@@ -387,7 +375,6 @@ export default function DashboardClient({
     }, [isTaskSearchActive, supabase, trimmedTaskSearchQuery, userId]);
 
     const refreshInBackground = () => {
-        void refreshGroups();
         startRefreshTransition(() => {
             router.refresh();
         });
@@ -589,7 +576,7 @@ export default function DashboardClient({
                     await handleCompleteTaskRef.current?.(task, { proof: preparedProof, previewUrl });
                 }
             } else {
-                toast.success("Proof attached — mark the task complete to submit it.");
+                toast.success("Proof attached — mark the event complete to submit it.");
             }
         } catch (error) {
             const message = error instanceof Error ? error.message : "Could not process proof file.";
@@ -662,7 +649,7 @@ export default function DashboardClient({
             const uploadMessage = uploadError.message || "Unknown upload error";
             setProofUploadErrors((prev) => ({
                 ...prev,
-                [taskId]: `Proof upload failed (${uploadMessage}). Task reverted to active state.`,
+                [taskId]: `Proof upload failed (${uploadMessage}). Event reverted to active state.`,
             }));
             toast.error(`Proof upload failed: ${uploadMessage}`);
             const reverted = await revertTaskCompletionAfterProofFailure(taskId);
@@ -687,7 +674,7 @@ export default function DashboardClient({
         if (finalize?.error) {
             setProofUploadErrors((prev) => ({
                 ...prev,
-                [taskId]: "Proof finalize failed. Task reverted to active state. Re-attach or retry.",
+                [taskId]: "Proof finalize failed. Event reverted to active state. Re-attach or retry.",
             }));
             toast.error(`Proof upload failed: ${finalize.error}`);
             const reverted = await revertTaskCompletionAfterProofFailure(taskId);
@@ -777,14 +764,9 @@ export default function DashboardClient({
                 setActiveTasks(snapshot.activeTasks);
                 setCompletedTasks(snapshot.completedTasks);
             },
-            onSuccess: async (result) => {
+            onSuccess: (result) => {
                 if (result && "taskId" in result && result.taskId) {
                     const realTaskId = result.taskId as string;
-                    if (targetGroupId) {
-                        const linked = await linkTaskToGroup(targetGroupId, realTaskId);
-                        if ('error' in linked) toast.error(`Task created, but not linked: ${linked.error}`);
-                        else router.push(`/commit/${targetGroupId}`);
-                    }
                     const patchTaskId = (task: Task) =>
                         task.id === tempTaskId
                             ? {
@@ -854,7 +836,7 @@ export default function DashboardClient({
             !isSelfVouched;
         const proofDraft = proofDraftOverride ?? proofByTaskId[task.id] ?? null;
         if (requiresProofForCompletion && !proofDraft) {
-            toast.error("Attach proof before marking this task complete.");
+            toast.error("Attach proof before marking this event complete.");
             await openTaskProofPicker(task);
             return;
         }
@@ -926,7 +908,7 @@ export default function DashboardClient({
             if (!uploadTarget) {
                 setProofUploadErrors((prev) => ({
                     ...prev,
-                    [task.id]: "Proof upload target missing. Task reverted to active state.",
+                    [task.id]: "Proof upload target missing. Event reverted to active state.",
                 }));
                 toast.error("Proof upload failed: Upload target missing.");
                 const reverted = await revertTaskCompletionAfterProofFailure(task.id);
@@ -1158,49 +1140,24 @@ export default function DashboardClient({
         });
     };
 
-    const allHistory = [...new Map([...olderHistory, ...completedTasks].map(task => [task.id, task])).values()];
-    const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const dateAfterTomorrow = new Date(`${groupDate(new Date(groupNowMs), tz)}T00:00:00Z`);
-    dateAfterTomorrow.setUTCDate(dateAfterTomorrow.getUTCDate() + 2);
-    const groupBoundary = fromZonedTime(`${dateAfterTomorrow.toISOString().slice(0, 10)}T00:00:00`, tz).getTime();
-    const projected = buildGroupDashboard({ groups, dueSoonTasks: activeDueSoonTasks, futureTasks, pastTasks: allHistory, timezone: tz, sortMode, futureBoundaryMs: groupBoundary, nowMs: groupNowMs });
+    const allHistory = [...new Map([...olderHistory, ...completedTasks].map(task => [task.id, task])).values()]
+        .filter((task) => task.status !== 'DELETED')
+        .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || a.id.localeCompare(b.id));
     async function loadMoreHistory() {
         if (historyLock.current || !hasMoreHistory) return;
         historyLock.current = true; setLoadingHistory(true);
         try {
             const sorted = [...completedTasks].filter(task => !task.id.startsWith('temp-')).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
             const last = sorted.at(-1);
-            const page = await getGroupTaskHistory(historyCursor.current || (last ? { updated_at: last.updated_at, id: last.id } : undefined));
+            const page = await getTaskHistory(historyCursor.current || (last ? { updated_at: last.updated_at, id: last.id } : undefined));
             setOlderHistory(previous => [...new Map([...previous, ...page.tasks].map(task => [task.id, task])).values()]);
             historyCursor.current = page.cursor;
             setHasMoreHistory(page.hasMore);
         } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not load history.'); }
         finally { historyLock.current = false; setLoadingHistory(false); }
     }
-    const liveEntries = alwaysShowActiveTasks ? [...projected.dueSoon, ...projected.future] : projected.dueSoon;
-    dashboardEntriesRef.current = projected;
-    function renderDashboardEntry(entry: DashboardEntry, future = false) {
-        if (entry.kind === 'task') return future && !alwaysShowActiveTasks ? <div key={entry.key} className="opacity-40">{<TaskRow task={entry.task} layoutVariant="active" />}</div> : entry.task.status === 'ACTIVE' || entry.task.status === 'POSTPONED' ? renderActiveTaskRow(entry.task) : <TaskRow key={entry.key} task={entry.task} layoutVariant="completed" />;
-        const group = groups.find(group => group.id === entry.groupId);
-        if (!group) return null;
-        const canonical = new Map([...activeTasks, ...allHistory].map(task => [task.id, task]));
-        const members = sortDashboardTasks([...new Map([...group.members.map(task => [task.id, { ...task, ...canonical.get(task.id) }] as const), ...[...canonical.values()].filter(task => belongsToGroup(task, group)).map(task => [task.id, task] as const)]).values()].filter(task => belongsToGroup(task, group)), 'deadline_asc');
-        const history = entry.kind === 'group-history';
-        const expanded = expandedGroups.has(entry.key);
-        const open = () => router.push(`/commit/${group.id}${history ? `?date=${entry.date}` : ''}`);
-        const toggle = () => setExpandedGroups(previous => { const next = new Set(previous); if (next.has(entry.key)) next.delete(entry.key); else next.add(entry.key); return next; });
-        const member = entry.kind === 'group' ? entry.representative : members[0];
-        const representativeAction = (action: (task: Task) => void) => {
-            const current = [...dashboardEntriesRef.current.dueSoon, ...dashboardEntriesRef.current.future].find(row => row.kind === 'group' && row.groupId === group.id);
-            if (entry.kind !== 'group' || current?.kind !== 'group' || current.representative.id !== entry.representative.id || !isGroupActionable(current.representative, Date.now())) { refreshInBackground(); return; }
-            action(current.representative);
-        };
-        const shown = history ? members.filter(task => groupDate(task.deadline, tz) === entry.date) : members.filter(task => isGroupActionable(task, groupNowMs) || groupDate(task.deadline, tz) === groupDate(new Date(groupNowMs), tz));
-        return <div key={entry.key}>
-            {member ? <TaskRow timezone={tz} task={member} groupPresentation={{ title: group.name, detailPath: `/commit/${group.id}`, expanded, onToggle: toggle, onOpen: open, onDelete: () => setDeleteGroupId(group.id), historyStatus: history ? entry.summary : undefined, muted: future && !alwaysShowActiveTasks }} onComplete={!history && (!future || alwaysShowActiveTasks) ? () => representativeAction(handleCompleteTaskOptimistic) : undefined} isCompleting={completingTaskIds.has(member.id)} /> : <GroupTitleRow title={group.name} expanded={expanded} onToggle={toggle} onOpen={open} onDelete={() => setDeleteGroupId(group.id)} />}
-            {expanded && shown.map(task => <div key={`${entry.key}:${task.id}`} className="ml-3">{isGroupActionable(task, groupNowMs) && (Date.parse(task.deadline) < groupBoundary || alwaysShowActiveTasks) ? renderActiveTaskRow(task) : <TaskRow task={{ ...task, status: getEffectiveTaskStatus(task, groupNowMs) as Task['status'] }} layoutVariant={isGroupActionable(task, groupNowMs) ? 'active' : 'completed'} />}</div>)}
-        </div>;
-    }
+    const visibleFutureTasks = filterFutureTasks(futureTasks, futureTaskVisibility);
+    const liveTasks = alwaysShowActiveTasks ? [...activeDueSoonTasks, ...visibleFutureTasks] : activeDueSoonTasks;
 
     return (
         <div className="max-w-4xl mx-auto space-y-4 md:space-y-6 px-4 md:px-0 pb-14">
@@ -1233,7 +1190,7 @@ export default function DashboardClient({
                                     value={taskSearchQuery}
                                     onChange={(event) => setTaskSearchQuery(event.target.value)}
                                     className="min-w-0 w-full bg-transparent py-2 pl-1 pr-2 text-base text-slate-100 focus:outline-none"
-                                    aria-label="Search tasks"
+                                    aria-label="Search events"
                                 />
                             </div>
                         </div>
@@ -1242,10 +1199,6 @@ export default function DashboardClient({
             </div>
 
             <TaskInput
-                initialGroupMode={params.get('groups') === 'create'}
-                sourceGroupTaskId={sourceGroupTaskId}
-                targetGroupId={targetGroupId}
-                onGroupCreated={() => { router.replace('/tasks'); refreshInBackground(); }}
                 friends={friends}
                 defaultFailureCostEuros={defaultFailureCostEuros}
                 defaultCurrency={currency}
@@ -1275,8 +1228,8 @@ export default function DashboardClient({
                     <p>Proof required: use -proof (blocks completion until proof is attached)</p>
                     <p>Voucher: use vouch bob or .v bob</p>
                     <p>Subtasks: separate with /</p>
-                    <p>Ticking a task marks it complete instantly</p>
-                    <p>A new task can be deleted within 1 hour</p>
+                    <p>Ticking an event marks it complete instantly</p>
+                    <p>A new event can be deleted within 1 hour</p>
                     <p> hide tips with the bulb botton </p>
                 </div>
             )}
@@ -1285,7 +1238,7 @@ export default function DashboardClient({
                 <div className="space-y-2">
                     <div className="px-1 text-xs text-slate-400 font-mono uppercase tracking-wider">
                         {isTaskSearchLoading
-                            ? "Searching tasks..."
+                            ? "Searching events..."
                             : `${taskSearchResults.length} result${taskSearchResults.length === 1 ? "" : "s"}`}
                     </div>
                     {taskSearchError ? (
@@ -1298,7 +1251,7 @@ export default function DashboardClient({
                         </div>
                     ) : taskSearchResults.length === 0 ? (
                         <div className="text-center py-10">
-                            <p className="text-slate-500 text-base">No matching tasks found.</p>
+                            <p className="text-slate-500 text-base">No matching events found.</p>
                         </div>
                     ) : (
                         <div className="flex flex-col">
@@ -1310,25 +1263,29 @@ export default function DashboardClient({
                 <>
                     <div className="flex flex-col">
                         <div className="flex flex-col">
-                            {liveEntries.length === 0 ? (
+                            {liveTasks.length === 0 ? (
                                 <div className="text-center py-12">
-                                    <p className="text-slate-500 text-base">no tasks for today or tmrw, maybe check future?</p>
+                                    <p className="text-slate-500 text-base">no events for today or tmrw, maybe check future?</p>
                                 </div>
                             ) : (
-                                liveEntries.map(entry => renderDashboardEntry(entry))
+                                liveTasks.map(renderActiveTaskRow)
                             )}
                         </div>
 
                         {!alwaysShowActiveTasks && (
                             <CollapsibleFutureList
-                                tasks={projected.future}
-                                renderTask={entry => renderDashboardEntry(entry, true)}
+                                tasks={visibleFutureTasks}
+                                renderTask={(task) => (
+                                    <div key={task.id} className="opacity-40">
+                                        <TaskRow task={task} layoutVariant="active" />
+                                    </div>
+                                )}
                             />
                         )}
 
                         {showPastTasks && (
                             <div className="flex flex-col">
-                                {projected.past.map(entry => renderDashboardEntry(entry))}
+                                {allHistory.map((task) => <TaskRow key={task.id} task={task} layoutVariant="completed" />)}
                                 {hasMoreHistory && <button disabled={loadingHistory} className="p-3 text-slate-400" onClick={() => void loadMoreHistory()}>{loadingHistory ? 'Loading…' : 'Load more history'}</button>}
                             </div>
                         )}
@@ -1336,10 +1293,6 @@ export default function DashboardClient({
                 </>
             )}
 
-            {groupError && <button className="text-amber-400 text-sm" onClick={() => void refreshGroups()}>Could not refresh groups. Retry</button>}
-            {loadingGroups && <p className="text-slate-500 text-xs">Loading groups…</p>}
-            <DeleteGroupDialog groupId={deleteGroupId} onClose={() => setDeleteGroupId(null)} onDeleted={refreshInBackground} />
-            <Dialog open={params.get('groups') === 'manage'} onOpenChange={open => { if (!open) router.replace('/tasks'); }}><DialogContent><DialogTitle>Groups</DialogTitle><DialogDescription>Open a group or create one using the task creator.</DialogDescription><div className="max-h-80 overflow-auto">{groups.map(group => <Link key={group.id} href={`/commit/${group.id}`} className="block p-3">{group.name}</Link>)}</div><button onClick={() => router.replace('/tasks?groups=create')} className="p-3 text-cyan-400">Create group</button></DialogContent></Dialog>
             <input
                 ref={proofInputRef}
                 type="file"

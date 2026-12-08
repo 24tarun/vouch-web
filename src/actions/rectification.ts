@@ -7,7 +7,6 @@ import { resolveWebUserClientInstanceId } from "@/lib/user-client-instance";
 import { sendNotification } from "@/lib/notifications";
 import { deleteTaskProof } from "@/lib/task-proof";
 import { enqueueGoogleCalendarOutbox } from "@/lib/google-calendar/sync";
-import { notifyCommitmentRevivedIfNeeded } from "@/actions/commitments";
 import type { Database, RectificationRequest } from "@/lib/types";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 
@@ -91,9 +90,7 @@ async function postResolutionEffects(
     if (task) {
         await Promise.allSettled([
             enqueueGoogleCalendarOutbox(task.user_id, request.task_id, "UPSERT"),
-            resolution === "APPROVED" || resolution === "AUTO_APPROVED"
-                ? notifyCommitmentRevivedIfNeeded(request.task_id, task.recurrence_rule_id ?? null)
-                : Promise.resolve(),
+
             sendNotification({
                 userId: request.owner_id,
                 title: resolution === "DECLINED" ? "Rectification declined" : "Task rectified",

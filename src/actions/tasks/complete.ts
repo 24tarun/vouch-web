@@ -1,6 +1,5 @@
 "use server";
 
-import { withDetachedGroupLinks } from "@/lib/groups/detach-links";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canTransition, type TaskStatus } from "@/lib/xstate/task-machine";
@@ -110,12 +109,11 @@ export async function cancelRepetition(taskId: string) {
     const ruleId = (task as any).recurrence_rule_id;
 
     const actorId = await resolveWebUserClientInstanceId(user.id);
-    const result = await withDetachedGroupLinks(supabase, 'recurrence_rule_id', ruleId, async () => {
-        const { error } = await (supabase.from(RecurrenceRuleTable) as any)
-            .delete().eq('id', ruleId).eq('user_id', user.id);
-        return error ? { error: error.message as string } : {};
-    });
-    if (result.error) return { error: result.error };
+    const { error } = await (supabase.from(RecurrenceRuleTable) as any)
+        .update({ series_until: new Date().toISOString(), paused_at: new Date().toISOString() })
+        .eq('id', ruleId)
+        .eq('user_id', user.id);
+    if (error) return { error: error.message as string };
     invalidateActiveTasksCache(user.id);
 
     const { error: eventError } = await (supabase.from("task_events") as any).insert({

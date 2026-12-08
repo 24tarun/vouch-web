@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { ChevronLeft, ChevronRight, ExternalLink, Repeat, Trash2 } from "lucide-react";
+import { Pencil, ChevronLeft, ChevronRight, ExternalLink, Repeat, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,18 +15,22 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import { createTimeBlock, deleteTimeBlock, getCalendarWeek, updateTimeBlock } from "@/actions/calendar";
-import { postponeTask } from "@/actions/tasks";
-import { addLocalDays, dateAtSlot, localDayKey, startOfWeekMonday } from "@/lib/calendar/grid";
+import { deleteTimeBlock, getCalendarWeek, setTimeBlockColor, updateTimeBlock, updateCalendarEvent, setCalendarEventColor, editCalendarEvent } from "@/actions/calendar";
+import { createTaskSimple, postponeTask, ownerTempDeleteTask } from "@/actions/tasks";
+import { addLocalDays, dateAtSlot, minutesIntoDay, SLOT_MINUTES, SLOTS_PER_DAY, startOfWeekMonday } from "@/lib/calendar/grid";
 import { countBlocksPastDeadline } from "@/lib/calendar/pins";
-import type { BlockTarget, CalendarBlock, CalendarWeekData } from "@/lib/calendar/types";
+import type { CalendarBlock, CalendarWeekData } from "@/lib/calendar/types";
 import { subscribeRealtimeTaskChanges } from "@/lib/realtime-task-events";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { BlockTaskPicker } from "./BlockTaskPicker";
+import { BlockTaskPicker, type CalendarTaskDraft } from "./BlockTaskPicker";
 import { blockItemKey, buildWeekModel, type CalendarItem } from "./model";
-import { statusDotClass } from "./tints";
+import { BLOCK_COLORS, statusDotClass } from "./tints";
 import { WeekGrid, type SlotSelection } from "./WeekGrid";
+import { EventEditorDialog } from "./EventEditorDialog";
+import { CalendarViewMenu } from "./CalendarViewMenu";
+import { CalendarOverview } from "./CalendarOverview";
+import { CALENDAR_VIEWS, calendarViewRange, calendarViewTitle, shiftCalendarView, isCalendarView, type CalendarView, type CalendarDisplayOptions } from "@/lib/calendar/views";
 
 const RELOAD_DEBOUNCE_MS = 400;
 const NOW_TICK_MS = 30_000;
@@ -49,20 +53,13 @@ interface PostponeState {
     blocksRemoved: number;
 }
 
-function formatWeekRange(weekStart: Date): string {
-    const weekEnd = addLocalDays(weekStart, 6);
-    if (weekStart.getMonth() === weekEnd.getMonth()) {
-        return `${format(weekStart, "d")}–${format(weekEnd, "d MMM yyyy")}`;
-    }
-    if (weekStart.getFullYear() === weekEnd.getFullYear()) {
-        return `${format(weekStart, "d MMM")} – ${format(weekEnd, "d MMM yyyy")}`;
-    }
-    return `${format(weekStart, "d MMM yyyy")} – ${format(weekEnd, "d MMM yyyy")}`;
-}
 
-let tempBlockCounter = 0;
 
 export function CalendarClient({ userId, initial }: { userId: string; initial?: { weekStartIso: string; data: CalendarWeekData } }) {
+    const [view, setView] = useState<CalendarView>("week");
+    const [displayOptions, setDisplayOptions] = useState<CalendarDisplayOptions>({ weekends: true });
+    const [viewMenuOpen, setViewMenuOpen] = useState(false);
+    const [preferencesReady, setPreferencesReady] = useState(false);
     const [weekStart, setWeekStart] = useState<Date | null>(null);
     const [now, setNow] = useState<Date | null>(null);
     const [data, setData] = useState<CalendarWeekData | null>(null);
@@ -71,9 +68,14 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
     const [picker, setPicker] = useState<PickerState | null>(null);
     const [blockPopover, setBlockPopover] = useState<BlockPopoverState | null>(null);
+    const [editingEvent,setEditingEvent]=useState<{id:string;title:string;startMs:number;endMs:number;recurring:boolean;cancel?:boolean}|null>(null);
+    const [savingColor, setSavingColor] = useState(false);
     const [postpone, setPostpone] = useState<PostponeState | null>(null);
     const [postponing, setPostponing] = useState(false);
 
+    const visibleRange = useMemo(() => weekStart ? calendarViewRange(weekStart, view) : null, [weekStart, view]);
+    const rangeRef = useRef(visibleRange);
+    rangeRef.current = visibleRange;
     const requestIdRef = useRef(0);
     const dragActiveRef = useRef(false);
     const pendingMutationsRef = useRef(0);
@@ -81,23 +83,41 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
     const reloadTimerRef = useRef<number | null>(null);
     const blockPopoverRef = useRef<HTMLDivElement>(null);
     const weekStartRef = useRef<Date | null>(null);
-    weekStartRef.current = weekStart;
+    weekStartRef.current = visibleRange?.start ?? weekStart;
     const initialRef = useRef(initial);
 
     useEffect(() => {
         const current = new Date();
         setNow(current);
         setWeekStart(startOfWeekMonday(current));
+        try {
+            const saved = JSON.parse(window.localStorage.getItem(`calendar-view:${userId}`) || "null");
+            if (saved && isCalendarView(saved.view)) {
+                setView(saved.view);
+                setWeekStart(current);
+                setDisplayOptions((options) => ({
+                    weekends: typeof saved.weekends === "boolean" ? saved.weekends : options.weekends,
+                }));
+            }
+        } catch { /* Preferences are optional when browser storage is unavailable. */ }
+        setPreferencesReady(true);
         const timer = window.setInterval(() => setNow(new Date()), NOW_TICK_MS);
         return () => window.clearInterval(timer);
-    }, []);
+    }, [userId]);
+
+    useEffect(() => {
+        if (!preferencesReady) return;
+        try { window.localStorage.setItem(`calendar-view:${userId}`, JSON.stringify({ view, ...displayOptions })); } catch { /* Keep the calendar usable without storage. */ }
+    }, [displayOptions, preferencesReady, userId, view]);
 
     const load = useCallback(async (options: { silent?: boolean } = {}) => {
-        const start = weekStartRef.current;
-        if (!start) return;
+        const range = rangeRef.current;
+        if (!range) return;
         const requestId = ++requestIdRef.current;
         if (!options.silent) setLoading(true);
-        const result = await getCalendarWeek(start.toISOString(), addLocalDays(start, 7).toISOString());
+        let result: { data?: CalendarWeekData; error?: string };
+        try { result = await getCalendarWeek(range.start.toISOString(), range.end.toISOString()); }
+        catch { result = { error: "Could not load calendar. Please try again." }; }
         if (requestId !== requestIdRef.current) return;
         if (pendingMutationsRef.current > 0 || dragActiveRef.current) {
             reloadQueuedRef.current = true;
@@ -124,7 +144,7 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
             }
             void load({ silent: true });
         }, RELOAD_DEBOUNCE_MS);
-    }, []);
+    }, [load]);
 
     const flushQueuedReload = useCallback(() => {
         if (reloadQueuedRef.current && !dragActiveRef.current && pendingMutationsRef.current === 0) {
@@ -139,13 +159,14 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
         setBlockPopover(null);
         const seed = initialRef.current;
         initialRef.current = undefined;
-        if (seed && seed.weekStartIso === weekStart.toISOString()) {
+        requestIdRef.current += 1;
+        if (seed && view === "week" && seed.weekStartIso === rangeRef.current?.start.toISOString()) {
             setData(seed.data);
             return;
         }
         setData(null);
         void load();
-    }, [load, weekStart]);
+    }, [load, weekStart, view]);
 
     useEffect(() => subscribeRealtimeTaskChanges(() => scheduleReload()), [scheduleReload]);
     useEffect(() => {
@@ -166,10 +187,18 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
         return () => window.removeEventListener("focus", onFocus);
     }, [scheduleReload]);
 
-    const model = useMemo(
-        () => (data && weekStart && now ? buildWeekModel(data, weekStart, now) : null),
-        [data, now, weekStart]
-    );
+    const model = useMemo(() => {
+        if (!data || !visibleRange || !now) return null;
+        return buildWeekModel(data, visibleRange.start, now, visibleRange.end);
+    }, [data, now, visibleRange]);
+
+    const changeView = useCallback((next: CalendarView) => {
+        const current = new Date();
+        const range = rangeRef.current;
+        setWeekStart((anchor) => range && current >= range.start && current < range.end ? current : anchor ?? current);
+        setView(next);
+    }, []);
+    const openDate = (date: Date, next: CalendarView) => { setWeekStart(date); setView(next); };
 
     const runMutation = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
         pendingMutationsRef.current += 1;
@@ -201,35 +230,44 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
         });
     }, []);
 
-    const handlePick = useCallback(async (item: CalendarItem) => {
+    const handlePick = useCallback(async (item: CalendarItem, range?: { startMs: number; endMs: number }) => {
         if (!picker) return;
-        const { startMs, endMs } = picker;
+        const { startMs, endMs } = range ?? picker;
         setPicker(null);
-        const target: BlockTarget = item.ghost
-            ? { kind: "ghost", ruleId: item.ghost.ruleId, occurrenceDeadlineIso: item.ghost.deadlineIso }
-            : { kind: "task", taskId: item.key };
-        const tempId = `temp-${++tempBlockCounter}`;
-        const optimistic: CalendarBlock = {
-            id: tempId,
-            task_id: item.ghost ? null : item.key,
-            recurrence_rule_id: item.ghost ? item.ghost.ruleId : null,
-            occurrence_deadline: item.ghost ? item.ghost.deadlineIso : null,
-            start_at: new Date(startMs).toISOString(),
-            end_at: new Date(endMs).toISOString(),
-        };
-        replaceBlocks((blocks) => [...blocks, optimistic]);
-        const result = await runMutation(() => createTimeBlock(target, optimistic.start_at, optimistic.end_at));
-        if (result.error || !result.block) {
-            replaceBlocks((blocks) => blocks.filter((block) => block.id !== tempId));
-            toast.error(result.error || "Could not create block.");
-            return;
-        }
-        const saved = result.block;
-        replaceBlocks((blocks) => blocks.map((block) => (block.id === tempId ? saved : block)));
-    }, [picker, replaceBlocks, runMutation]);
+        const result = await runMutation(() => updateCalendarEvent(item.key, new Date(startMs).toISOString(), new Date(endMs).toISOString()));
+        if (result.error) toast.error(result.error);
+        else toast.success("Event rescheduled");
+    }, [picker, runMutation]);
+
+    const handleCreateTaskInBlock = async (title: string, deadlineIso: string, existingTaskId?: string, draft?: CalendarTaskDraft): Promise<{ error?: string; taskId?: string }> => {
+        if (!picker) return { error: "Select a time block first." };
+        return runMutation(async () => {
+            const startIso = new Date(draft?.startMs ?? picker.startMs).toISOString();
+            const endIso = new Date(draft?.endMs ?? picker.endMs).toISOString();
+            if (existingTaskId) {
+                const result = await updateCalendarEvent(existingTaskId, startIso, endIso);
+                if (result.error) return { taskId: existingTaskId, error: result.error };
+            } else {
+                const result = await createTaskSimple(title, draft?.subtasks, deadlineIso, { startIso, endIso, recurrence:draft?.recurrence });
+                if (result.error || !result.taskId) return { error: result.error || "Could not create event." };
+            }
+            setPicker(null);
+            toast.success("Event created");
+            return {};
+        });
+    };
 
     const handleBlockCommit = useCallback(async (blockId: string, startMs: number, endMs: number) => {
         if (blockId.startsWith("temp-")) return;
+        if (blockId.startsWith("event:")) {
+            const block = model?.blocks.find((entry) => entry.id === blockId);
+            if (!block) return;
+            const item=model?.itemsByKey.get(blockItemKey(block));
+            if(item?.isRecurring){setEditingEvent({id:item.key,title:item.title,startMs,endMs,recurring:true});return;}
+            const result = await runMutation(() => updateCalendarEvent(block.task_id!, new Date(startMs).toISOString(), new Date(endMs).toISOString()));
+            if (result.error) toast.error(result.error);
+            return;
+        }
         let previous: CalendarBlock | undefined;
         replaceBlocks((blocks) => blocks.map((block) => {
             if (block.id !== blockId) return block;
@@ -244,11 +282,18 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
             }
             toast.error(result.error);
         }
-    }, [replaceBlocks, runMutation]);
+    }, [model, replaceBlocks, runMutation]);
 
     const handleDeleteBlock = useCallback(async (blockId: string) => {
         setBlockPopover(null);
         if (blockId.startsWith("temp-")) return;
+        if (blockId.startsWith("event:")) {
+            const item = model?.itemsByKey.get(blockId.slice("event:".length));
+            if (item?.isRecurring) { setEditingEvent({id:item.task.id,title:item.title,startMs:item.spanStartMs ?? item.deadlineMs,endMs:item.eventEndMs,recurring:true,cancel:true}); return; }
+            const result = await runMutation(() => ownerTempDeleteTask(blockId.slice("event:".length)));
+            if (result?.error) toast.error(result.error);
+            return;
+        }
         let removed: CalendarBlock | undefined;
         replaceBlocks((blocks) => blocks.filter((block) => {
             if (block.id === blockId) removed = block;
@@ -262,7 +307,30 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
             }
             toast.error(result.error);
         }
-    }, [replaceBlocks, runMutation]);
+    }, [model, replaceBlocks, runMutation]);
+
+    const handleBlockColor = async (blockId: string, color: string | null) => {
+        if (blockId.startsWith("event:")) {
+            setSavingColor(true);
+            try {
+                const result = await runMutation(() => setCalendarEventColor(blockId.slice("event:".length), color));
+                if (result.error) toast.error(result.error);
+            } finally { setSavingColor(false); }
+            return;
+        }
+
+        if (savingColor || blockId.startsWith("temp-")) return;
+        setSavingColor(true);
+        try {
+            const result = await runMutation(() => setTimeBlockColor(blockId, color));
+            if (result.block) {
+                const saved = result.block;
+                replaceBlocks((blocks) => blocks.map((block) => block.id === blockId ? saved : block));
+            } else toast.error(result.error || "Could not update color.");
+        } finally {
+            setSavingColor(false);
+        }
+    };
 
     useEffect(() => {
         if (!blockPopover) return;
@@ -329,52 +397,58 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             const target = event.target as HTMLElement | null;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || viewMenuOpen) return;
+            if (target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']")) return;
             if (picker || postpone || dragActiveRef.current) return;
-            if (event.key === "ArrowLeft") setWeekStart((current) => (current ? addLocalDays(current, -7) : current));
-            if (event.key === "ArrowRight") setWeekStart((current) => (current ? addLocalDays(current, 7) : current));
+            const nextView = CALENDAR_VIEWS.find((entry) => entry.shortcut.toLowerCase() === event.key.toLowerCase());
+            if (nextView) { event.preventDefault(); changeView(nextView.value); }
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                event.preventDefault();
+                setWeekStart((current) => current ? shiftCalendarView(current, view, event.key === "ArrowLeft" ? -1 : 1) : current);
+            }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [picker, postpone]);
+    }, [picker, postpone, changeView, view, viewMenuOpen]);
 
-    if (!weekStart || !now) {
-        return <div className="h-[calc(100dvh-8rem)] animate-pulse rounded-lg bg-slate-900/60" />;
+    if (!weekStart || !now || !visibleRange) {
+        return <div data-calendar-page className="h-[calc(100dvh-env(safe-area-inset-top))] animate-pulse bg-slate-900/60" />;
     }
 
-    const isCurrentWeek = localDayKey(startOfWeekMonday(now)) === localDayKey(weekStart);
+    const isCurrentWeek = calendarViewTitle(now, view) === calendarViewTitle(weekStart, view);
     const popoverBlock = blockPopover && model ? model.blocks.find((block) => block.id === blockPopover.blockId) : null;
     const popoverItem = popoverBlock && model ? model.itemsByKey.get(blockItemKey(popoverBlock)) : null;
 
     return (
-        <div className="space-y-3">
-            <div className="flex items-center gap-1 px-1">
+        <div data-calendar-page className="flex h-[calc(100dvh-env(safe-area-inset-top))] min-h-[560px] flex-col px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6">
+            <div className="flex min-h-20 shrink-0 flex-wrap items-center gap-1">
                 <button
                     type="button"
-                    aria-label="Previous week"
-                    onClick={() => setWeekStart(addLocalDays(weekStart, -7))}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800 hover:text-white"
+                    aria-label={`Previous ${view === "five-days" ? "week" : view === "schedule" ? "30 days" : view}`}
+                    onClick={() => setWeekStart(shiftCalendarView(weekStart, view, -1))}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
                 >
                     <ChevronLeft className="h-[18px] w-[18px]" />
                 </button>
                 <button
                     type="button"
-                    aria-label="Next week"
-                    onClick={() => setWeekStart(addLocalDays(weekStart, 7))}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800 hover:text-white"
+                    aria-label={`Next ${view === "five-days" ? "week" : view === "schedule" ? "30 days" : view}`}
+                    onClick={() => setWeekStart(shiftCalendarView(weekStart, view, 1))}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
                 >
                     <ChevronRight className="h-[18px] w-[18px]" />
                 </button>
-                <h1 className="ml-2 text-lg font-medium text-white">{formatWeekRange(weekStart)}</h1>
-                {!isCurrentWeek && (
+                <h1 className="ml-3 text-lg font-medium tracking-tight text-slate-100 sm:text-xl">{calendarViewTitle(weekStart, view)}</h1>
+                {(
                     <button
                         type="button"
-                        onClick={() => setWeekStart(startOfWeekMonday(new Date()))}
-                        className="ml-3 font-mono text-xs uppercase tracking-[0.12em] text-slate-400 hover:text-white"
+                        onClick={() => setWeekStart(new Date())}
+                        className={cn("ml-3 rounded-lg border border-slate-800 px-3 py-1.5 text-xs font-medium transition-colors hover:bg-slate-800", isCurrentWeek ? "text-slate-400" : "text-slate-100")}
                     >
                         Today
                     </button>
                 )}
+                <CalendarViewMenu view={view} options={displayOptions} onViewChange={changeView} onOptionsChange={(options) => { setDisplayOptions(options); setPicker(null); setBlockPopover(null); }} onOpenChange={setViewMenuOpen} />
                 {loading && <span className="ml-3 font-mono text-[10px] uppercase tracking-wider text-slate-600">Loading…</span>}
             </div>
 
@@ -385,9 +459,13 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
                         Retry
                     </button>
                 </div>
+            ) : model && (view === "month" || view === "year" || view === "schedule") ? (
+                <CalendarOverview view={view} anchor={weekStart} rangeStart={visibleRange.start} rangeEnd={visibleRange.end} now={now} weekends={displayOptions.weekends} model={model} onOpenDate={openDate} onEventClick={handleBlockClick} />
             ) : model ? (
                 <WeekGrid
-                    weekStart={weekStart}
+                    key={`${view}:${displayOptions.weekends}`}
+                    dayCount={view === "day" ? 1 : view === "five-days" || !displayOptions.weekends ? 5 : 7}
+                    weekStart={visibleRange.start}
                     now={now}
                     model={model}
                     hoveredKey={hoveredKey}
@@ -402,7 +480,7 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
                     onInvalidDrop={handleInvalidDrop}
                 />
             ) : (
-                <div className="h-[calc(100dvh-12rem)] min-h-[480px] animate-pulse rounded-lg bg-slate-900/60" />
+                <div className="min-h-0 flex-1 animate-pulse bg-slate-900/60" />
             )}
 
             {picker && model && (
@@ -411,20 +489,33 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
                     startMs={picker.startMs}
                     endMs={picker.endMs}
                     items={model.plannable}
-                    onPick={(item) => void handlePick(item)}
+                    onCreate={handleCreateTaskInBlock}
+                    onRangeChange={(startMs, endMs) => setPicker((current) => current ? {
+                        ...current,
+                        startMs,
+                        endMs,
+                        selection: {
+                            ...current.selection,
+                            startSlot: minutesIntoDay(new Date(startMs)) / SLOT_MINUTES,
+                            endSlot: minutesIntoDay(new Date(endMs)) === 0 ? SLOTS_PER_DAY : minutesIntoDay(new Date(endMs)) / SLOT_MINUTES,
+                        },
+                    } : current)}
+                    onPick={(item, range) => void handlePick(item, range)}
                     onClose={() => setPicker(null)}
                 />
             )}
 
+            {editingEvent && <EventEditorDialog {...editingEvent} onClose={()=>setEditingEvent(null)} onSave={async(draft)=>{ const result=await runMutation(()=>editCalendarEvent(editingEvent.id,draft)); return result.error ?? null; }} />}
+
             {blockPopover && popoverBlock && popoverItem && (
                 <div
                     ref={blockPopoverRef}
-                    className="fixed z-[60] w-64 rounded-lg border border-slate-800 bg-slate-900 p-3 shadow-xl shadow-black/60"
+                    className="fixed z-[60] w-[min(18rem,calc(100vw-16px))] rounded-lg border border-slate-800 bg-slate-900 p-3 shadow-xl shadow-black/60"
                     style={{
-                        top: Math.max(64, Math.min(blockPopover.anchor.top, window.innerHeight - 170)),
-                        left: blockPopover.anchor.right + 8 + 256 < window.innerWidth
+                        top: Math.max(8, Math.min(blockPopover.anchor.top, window.innerHeight - 235)),
+                        left: blockPopover.anchor.right + 8 + Math.min(288, window.innerWidth - 16) < window.innerWidth
                             ? blockPopover.anchor.right + 8
-                            : Math.max(8, blockPopover.anchor.left - 8 - 256),
+                            : Math.max(8, blockPopover.anchor.left - 8 - Math.min(288, window.innerWidth - 16)),
                     }}
                 >
                     <div className="flex items-start gap-2">
@@ -435,23 +526,33 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
                                 {format(Date.parse(popoverBlock.start_at), "EEE dd/MM HH:mm")}–{format(Date.parse(popoverBlock.end_at), "HH:mm")}
                             </div>
                             <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-slate-500">
-                                {popoverItem.isGhost && <Repeat className="h-2.5 w-2.5" />}
+                                {popoverItem.isRecurring && <Repeat className="h-2.5 w-2.5" />}
                                 Due {format(popoverItem.deadlineMs, "EEE dd/MM HH:mm")}
                                 {!popoverItem.open && ` · ${popoverItem.status.replace(/_/g, " ").toLowerCase()}`}
                             </div>
                         </div>
                     </div>
+                    <div className="mt-3 border-t border-slate-700 pt-3">
+                        <div className="mb-2 text-xs text-slate-400">Event color</div>
+                        <div className="flex justify-between gap-1" role="group" aria-label="Event color">
+                            {BLOCK_COLORS.map((color) => <button key={color.name} type="button" disabled={savingColor} aria-label={color.name === "purple" ? "violet" : color.name} aria-pressed={popoverBlock.color === color.name || (color.name === "blue" && !popoverBlock.color)} title={color.name === "purple" ? "violet" : color.name} onClick={() => void handleBlockColor(popoverBlock.id, color.name === "blue" ? null : color.name)} style={{ backgroundColor: color.hex }} className={cn("h-6 w-6 rounded-full", (popoverBlock.color === color.name || (color.name === "blue" && !popoverBlock.color)) && "ring-2 ring-white ring-offset-2 ring-offset-slate-900")} />)}
+                        </div>
+                    </div>
                     <div className="mt-3 flex items-center justify-between gap-2">
+                        <button type="button" onClick={()=>{setEditingEvent({id:popoverItem.key,title:popoverItem.title,startMs:Date.parse(popoverBlock.start_at),endMs:Date.parse(popoverBlock.end_at),recurring:popoverItem.isRecurring});setBlockPopover(null);}} className="flex items-center gap-1 text-xs text-slate-300 hover:text-white"><Pencil size={13}/> Edit</button>
                         {popoverItem.task ? (
                             <Link href={`/tasks/${popoverItem.key}`} className="flex items-center gap-1 text-xs text-slate-300 hover:text-white">
-                                <ExternalLink className="h-3.5 w-3.5" /> Open task
+                                <ExternalLink className="h-3.5 w-3.5" /> Open event
                             </Link>
                         ) : (
                             <span className="text-xs text-slate-500">Upcoming repeat</span>
                         )}
                         <button
                             type="button"
-                            onClick={() => void handleDeleteBlock(popoverBlock.id)}
+                            onClick={() => {
+                                if(popoverItem.isRecurring){setEditingEvent({id:popoverItem.key,title:popoverItem.title,startMs:Date.parse(popoverBlock.start_at),endMs:Date.parse(popoverBlock.end_at),recurring:true,cancel:true});setBlockPopover(null);}
+                                else void handleDeleteBlock(popoverBlock.id);
+                            }}
                             className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-red-300 hover:bg-red-500/10 hover:text-red-200"
                         >
                             <Trash2 className="h-3.5 w-3.5" /> Delete
@@ -470,7 +571,7 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
                             <DialogHeader>
                                 <DialogTitle className="text-white">Postpone deadline?</DialogTitle>
                                 <DialogDescription className="text-slate-400">
-                                    You can only postpone a task once. After this, its deadline is locked.
+                                    You can only postpone an event once. After this, its deadline is locked.
                                 </DialogDescription>
                             </DialogHeader>
                             <div className="space-y-2">

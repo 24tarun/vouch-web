@@ -18,6 +18,8 @@ export interface Profile {
     deadline_due_warning_enabled: boolean;
     voucher_can_view_active_tasks: boolean;
     always_show_active_tasks: boolean;
+    show_future_tasks?: boolean;
+    future_tasks_horizon_days?: number | null;
     show_past_tasks: boolean;
     web_notifications_enabled?: boolean;
     ai_friend_opt_in?: boolean;
@@ -67,14 +69,18 @@ export interface Task {
     failure_cost_cents: number;
     required_pomo_minutes: number | null;
     requires_proof?: boolean;
-    commitment_proof_required?: boolean;
     deadline: string;
     original_deadline?: string | null;
+    event_start_at?: string | null;
+    event_end_at?: string | null;
+    event_color?: string | null;
     status: TaskStatus;
     postponed_at: string | null;
     marked_completed_at: string | null;
     voucher_response_deadline: string | null;
     recurrence_rule_id: string | null;
+    recurrence_original_start_at?: string | null;
+    recurrence_exception?: boolean;
     iteration_number?: number | null;
     start_at?: string | null;
     is_strict?: boolean;
@@ -375,6 +381,8 @@ export interface RecurrenceRuleConfig {
     interval: number;
     days_of_week?: number[];
     time_of_day: string;
+    until?: string;
+    count?: number;
 }
 
 export interface RecurrenceRule {
@@ -395,7 +403,10 @@ export interface RecurrenceRule {
     google_event_color_id?: string | null;
     manual_reminder_offsets_ms?: number[] | null;
     alarm_reminder_offsets_ms?: number[] | null;
-    last_generated_date: string | null;
+    identity_start_at?: string | null;
+    series_start_at?: string | null;
+    series_end_at?: string | null;
+    series_deadline_at?: string | null;
     latest_iteration?: number;
     paused_at?: string | null;
     created_at: string;

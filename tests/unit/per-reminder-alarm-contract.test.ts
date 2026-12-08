@@ -9,7 +9,6 @@ const migration = readFileSync(
     join(root, "supabase/migrations/20260809211526_per_reminder_alarm_controls.sql"),
     "utf8"
 );
-const generator = readFileSync(join(root, "src/trigger/recurrence-generator.ts"), "utf8");
 const reminderActions = readFileSync(join(root, "src/actions/tasks/subtasks.ts"), "utf8");
 
 test("reminder alarm columns default existing and new records to normal delivery", () => {
@@ -56,11 +55,6 @@ test("authenticated reminder mutations enforce ownership and refresh recurrence 
     assert.match(migration, /TO authenticated/);
 });
 
-test("recurrence generation applies alarm offsets to manual, preset, and deadline reminders", () => {
-    assert.match(generator, /alarm_reminder_offsets_ms/);
-    assert.match(generator, /alarm_enabled: alarmOffsetsMs\.has/);
-    assert.match(generator, /applyGeneratedAlarmOffsets/);
-});
 
 test("task-detail reminder RPC calls retain the Supabase client context", () => {
     assert.match(

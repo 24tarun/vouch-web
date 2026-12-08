@@ -5,27 +5,24 @@ export interface CalendarTask {
     title: string;
     status: TaskStatus;
     deadline: string;
+    event_start_at?: string | null;
+    event_end_at?: string | null;
+    event_color?: string | null;
+    google_event_end_at?: string | null;
     postponed_at: string | null;
     is_strict: boolean;
     start_at: string | null;
     google_sync_for_task: boolean;
     google_event_start_at: string | null;
     recurrence_rule_id: string | null;
+    recurrence_original_start_at?: string | null;
+    recurrence_exception?: boolean;
     daily_rule_timezone: string | null;
-}
-
-export interface CalendarGhost {
-    key: string;
-    ruleId: string;
-    title: string;
-    deadlineIso: string;
-    spanStartIso: string | null;
-    isEvent: boolean;
-    isStrict: boolean;
 }
 
 export interface CalendarBlock {
     id: string;
+    color: string | null;
     task_id: string | null;
     recurrence_rule_id: string | null;
     occurrence_deadline: string | null;
@@ -35,22 +32,22 @@ export interface CalendarBlock {
 
 export interface CalendarWeekData {
     tasks: CalendarTask[];
-    ghosts: CalendarGhost[];
     blocks: CalendarBlock[];
     pickerTasks: CalendarTask[];
     showPastTasks: boolean;
 }
 
-export type BlockTarget =
-    | { kind: "task"; taskId: string }
-    | { kind: "ghost"; ruleId: string; occurrenceDeadlineIso: string };
+export type BlockTarget = { kind: "task"; taskId: string };
 
-export function ghostKey(ruleId: string, deadlineIso: string): string {
-    return `${ruleId}|${new Date(deadlineIso).toISOString()}`;
-}
-
-export function isEventTask(task: Pick<CalendarTask, "google_sync_for_task" | "is_strict">): boolean {
-    return task.google_sync_for_task || task.is_strict;
+export function getEventStartIso(task: {
+    event_start_at?: string | null;
+    google_sync_for_task?: boolean | null;
+    is_strict?: boolean | null;
+    start_at?: string | null;
+    google_event_start_at?: string | null;
+}): string | null {
+    if (task.event_start_at) return task.event_start_at;
+    return (task.is_strict ? task.start_at : (task.google_event_start_at ?? task.start_at)) ?? null;
 }
 
 export function isOpenTaskStatus(status: string): boolean {

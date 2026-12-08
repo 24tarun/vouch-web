@@ -95,7 +95,6 @@ export async function getTask(taskId: string) {
         }
 
         if (isOwner || isVoucher) {
-            (task as any).commitment_proof_required = false;
         }
 
         if (isOwner) {

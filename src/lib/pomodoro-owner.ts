@@ -33,8 +33,6 @@ function operatingSystem(userAgent: string): string | null {
 export function describePomoOwner(owner: PomoOwnerSummary): string {
   const label = owner?.device_label?.trim();
   switch (owner?.platform) {
-    case "macos":
-      return label ? `Vouch Pomo Buddy on ${label}` : "Vouch Pomo Buddy for Mac";
     case "ios":
       return label || "the Vouch iOS app";
     case "android":

@@ -11,7 +11,7 @@ export default async function HomePage() {
   } = await supabase.auth.getUser();
 
   if (user) {
-    redirect("/tasks");
+    redirect("/calendar");
   }
 
   const headersList = await headers();

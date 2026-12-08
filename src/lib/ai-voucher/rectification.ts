@@ -4,7 +4,6 @@ import { evaluateProofWithGemini } from "@/lib/ai-voucher/gemini";
 import { sendNotification } from "@/lib/notifications";
 import { deleteTaskProof } from "@/lib/task-proof";
 import { enqueueGoogleCalendarOutbox } from "@/lib/google-calendar/sync";
-import { notifyCommitmentRevivedIfNeeded } from "@/actions/commitments";
 
 export async function queueAiRectificationEvaluation(requestId: string) {
     await triggerTasks.trigger("ai-rectification-evaluate", { requestId });
@@ -88,7 +87,6 @@ export async function processAiRectificationDecision(
         await Promise.allSettled([
             deleteTaskProof(task.id, "ai_rectification_approved"),
             enqueueGoogleCalendarOutbox(task.user_id, task.id, "UPSERT"),
-            notifyCommitmentRevivedIfNeeded(task.id, task.recurrence_rule_id ?? null),
         ]);
     }
 

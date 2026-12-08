@@ -15,7 +15,7 @@ type RecurrenceRuleForTarget = {
     failure_cost_cents: number;
     rule_config: RecurrenceRuleConfig;
     created_at: string;
-    last_generated_date?: string | null;
+    identity_start_at?: string | null;
 };
 
 type OneOffTaskForTarget = Pick<Task, "id" | "failure_cost_cents">;
@@ -73,7 +73,7 @@ function endOfMonthDayUtc(year: number, monthZeroBased: number): number {
 }
 
 function resolveAnchorDateUtc(rule: RecurrenceRuleForTarget): Date | null {
-    const anchorDateOnly = rule.last_generated_date || toUtcDateOnlyString(rule.created_at);
+    const anchorDateOnly = toUtcDateOnlyString(rule.identity_start_at || rule.created_at);
     if (!anchorDateOnly) return null;
     return parseDateOnlyUtc(anchorDateOnly);
 }

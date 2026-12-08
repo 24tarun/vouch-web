@@ -137,24 +137,9 @@ export const MCP_TOOLS: McpTool[] = [
             return serializeCalendar(result.data, range, (await profile(userId)).timezone ?? null);
         }),
 
-    tool("create_time_block",
-        "Plan time for a task. Pass task_id, or rule_id + occurrence_deadline for a repeat not created yet (copy from get_calendar 'plannable'). Times on 15-minute steps, ending by the deadline.",
-        z.object({
-            task_id: z.uuid().optional(),
-            rule_id: z.uuid().optional(),
-            occurrence_deadline: iso.optional(),
-            start_at: iso,
-            end_at: iso,
-        }).refine(
-            (input) => input.task_id ? !input.rule_id && !input.occurrence_deadline : Boolean(input.rule_id && input.occurrence_deadline),
-            { message: "Pass task_id, or rule_id + occurrence_deadline." }
-        ),
-        async (input, userId) => {
-            const target: BlockTarget = input.task_id
-                ? { kind: "task", taskId: input.task_id }
-                : { kind: "ghost", ruleId: input.rule_id!, occurrenceDeadlineIso: input.occurrence_deadline! };
-            return createBlockForUser(await db(), userId, target, input.start_at, input.end_at);
-        }),
+    tool("create_time_block", "Schedule an event interval using its task_id from get_calendar. Minute precision, ending by the accountability deadline.",
+        z.object({task_id:z.uuid(),start_at:iso,end_at:iso}),
+        async(input,userId)=>createBlockForUser(await db(),userId,{kind:"task",taskId:input.task_id},input.start_at,input.end_at)),
 
     tool("move_time_block", "Move or resize a time block.",
         z.object({ block_id: z.uuid(), start_at: iso, end_at: iso }),

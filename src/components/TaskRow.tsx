@@ -1,6 +1,6 @@
 "use client";
 
-import { GroupTitleRow } from "@/components/groups/GroupTitleRow";
+import { calendarEventRange } from "@/lib/calendar/event-range";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -21,19 +21,8 @@ import {
     getTaskSubmissionWindowState,
 } from "@/lib/task-submission-window";
 
-export interface GroupRowPresentation {
-    title: string;
-    detailPath: string;
-    expanded: boolean;
-    onToggle: () => void;
-    onOpen: () => void;
-    onDelete: () => void;
-    historyStatus?: 'pending' | 'failed' | 'completed';
-    muted?: boolean;
-}
 interface TaskRowProps {
     timezone?: string;
-    groupPresentation?: GroupRowPresentation;
 
     task: Task;
     onComplete?: (task: Task) => void;
@@ -54,7 +43,6 @@ const PREFETCH_STATUSES = new Set(["ACTIVE", "POSTPONED", "MARKED_COMPLETE", "AW
 
 export function TaskRow({
     timezone,
-    groupPresentation,
     task,
     onComplete,
     isCompleting = false,
@@ -102,17 +90,30 @@ export function TaskRow({
         [task.status]
     );
     const deadlineLabel = useMemo(() => {
-        const deadline = new Date(task.deadline);
+        const eventRange = calendarEventRange(task);
+        const deadline = new Date(eventRange?.endMs ?? task.deadline);
         if (Number.isNaN(deadline.getTime())) return "Invalid date";
-        return `${deadline.toLocaleTimeString("en-GB", {
+        const formatTime = (date: Date) => date.toLocaleTimeString("en-GB", {
             hour: "2-digit",
             minute: "2-digit",
             hour12: false,
             timeZone: timezone,
-        })} ${deadline.toLocaleDateString("en-GB", { day: "2-digit", timeZone: timezone })} ${deadline
+        });
+        const formatDay = (date: Date) => `${date.toLocaleDateString("en-GB", { day: "2-digit", timeZone: timezone })} ${date
             .toLocaleDateString("en-GB", { month: "short", timeZone: timezone })
             }`;
-    }, [task.deadline, timezone]);
+        const start = eventRange ? new Date(eventRange.startMs) : null;
+        if (start && eventRange && eventRange.endMs - eventRange.startMs <= 60_000) {
+            return `${formatTime(start)} ${formatDay(start)}`;
+        }
+        if (start && !Number.isNaN(start.getTime()) && start < deadline) {
+            if (formatDay(start) === formatDay(deadline)) {
+                return `${formatTime(start)}–${formatTime(deadline)} ${formatDay(deadline)}`;
+            }
+            return `${formatTime(start)} ${formatDay(start)} – ${formatTime(deadline)} ${formatDay(deadline)}`;
+        }
+        return `${formatTime(deadline)} ${formatDay(deadline)}`;
+    }, [task, timezone]);
     const submissionWindow = useMemo(
         () => getTaskSubmissionWindowState({
             startAtIso: task.start_at ?? null,
@@ -437,7 +438,7 @@ export function TaskRow({
     };
 
     const currentStatusColor = statusColors[task.status] || "";
-    const detailPath = groupPresentation?.detailPath || `/tasks/${task.id}`;
+    const detailPath = `/tasks/${task.id}`;
     const shouldPrefetchDetail = PREFETCH_STATUSES.has(task.status);
 
     const prefetchTaskDetails = () => {
@@ -472,7 +473,7 @@ export function TaskRow({
                 "opacity-60 cursor-not-allowed"
             )}
             title={disabledCompleteTitle}
-            aria-label={groupPresentation ? `Complete ${task.title} in ${groupPresentation.title}` : "Mark complete"}
+            aria-label="Mark complete"
         >
             <span
                 className={cn(
@@ -573,9 +574,6 @@ export function TaskRow({
         </>
     );
 
-    if (groupPresentation) {
-        return <GroupTitleRow {...groupPresentation} onPrefetch={prefetchTaskDetails} onComplete={handleCheck} completeControl={renderCheckQuickAction()} deadline={deadlineLabel} overdue={isOverdue} />;
-    }
 
     return (
         <div>

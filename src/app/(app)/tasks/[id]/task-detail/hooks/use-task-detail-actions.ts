@@ -61,7 +61,7 @@ export function useTaskDetailActions({
             toast.error("You have already used your override for this month");
             return;
         }
-        if (!confirm("Are you sure? This uses your 1 monthly Override pass and will settle the task without failure cost.")) return;
+        if (!confirm("Are you sure? This uses your 1 monthly Override pass and will settle the event without failure cost.")) return;
 
         setActionPending("override", true);
         const optimisticUpdatedAt = new Date().toISOString();
@@ -89,7 +89,7 @@ export function useTaskDetailActions({
 
     const handleCancelRepetition = useCallback(async () => {
         if (isRepetitionStopped || isActionPending("cancelRepetition")) return;
-        if (!confirm("Are you sure you want to stop future repetitions? This task will remain, but no more will be created.")) return;
+        if (!confirm("Are you sure you want to stop future repetitions? This event will remain, but no more will be created.")) return;
 
         setActionPending("cancelRepetition", true);
 
@@ -169,7 +169,7 @@ export function useTaskDetailActions({
         if (isActionPending("surrender") || !canSurrender) return;
         const recurrenceNote = taskState.recurrence_rule_id ? " Future repetitions will continue." : "";
         if (!confirm(
-            `Surrender this task? This immediately ends the task and adds ${formattedFailureCost} to your failure ledger.${recurrenceNote}`
+            `Surrender this event? This immediately ends the event and adds ${formattedFailureCost} to your failure ledger.${recurrenceNote}`
         )) return;
 
         setActionPending("surrender", true);
@@ -232,7 +232,7 @@ export function useTaskDetailActions({
         if (result?.error) {
             toast.error(result.error);
         } else if (result?.success) {
-            toast.success("Task escalated to friend for review");
+            toast.success("Event escalated to friend for review");
             setShowEscalationPicker(false);
             refreshInBackground();
         }

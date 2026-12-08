@@ -96,7 +96,7 @@ function LoginContent() {
                 setMessage({ type: "error", text: result.error });
             } else if (result && "success" in result && result.success) {
                 if (mode === "signin") {
-                    router.push("/tasks");
+                    router.push("/calendar");
                     return;
                 }
                 const successText = "message" in result ? result.message : "Success";

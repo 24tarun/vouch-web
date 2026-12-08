@@ -164,7 +164,7 @@ export function useTaskDetailProof({
     );
     const rejectLockedCompletionEdit = useCallback(() => {
         if (!completionEditingIsLocked()) return false;
-        toast.error("The task deadline has passed. Proof and completion can no longer be changed.");
+        toast.error("The event deadline has passed. Proof and completion can no longer be changed.");
         return true;
     }, [completionEditingIsLocked]);
     const clearPersistedProofDraft = useCallback(() => {
@@ -246,7 +246,7 @@ export function useTaskDetailProof({
         if (uploadError) {
             const uploadMessage = uploadError.message || "Unknown upload error";
             setProofUploadStatus("failed");
-            setProofUploadError(`Proof upload failed (${uploadMessage}). Task is still awaiting voucher.`);
+            setProofUploadError(`Proof upload failed (${uploadMessage}). Event is still awaiting voucher.`);
             toast.error(`Proof upload failed: ${uploadMessage}`);
             return false;
         }
@@ -281,7 +281,7 @@ export function useTaskDetailProof({
         if (uploadError) {
             const uploadMessage = uploadError.message || "Unknown upload error";
             setProofUploadStatus("failed");
-            setProofUploadError(`Proof upload failed (${uploadMessage}). Task reverted to active state.`);
+            setProofUploadError(`Proof upload failed (${uploadMessage}). Event reverted to active state.`);
             toast.error(`Proof upload failed: ${uploadMessage}`);
             const reverted = await revertTaskCompletionAfterProofFailure(taskId);
             if (reverted?.error) toast.error(reverted.error);
@@ -312,7 +312,7 @@ export function useTaskDetailProof({
 
         if (finalize?.error) {
             setProofUploadStatus("failed");
-            setProofUploadError("Proof finalize failed. Task reverted to active state.");
+            setProofUploadError("Proof finalize failed. Event reverted to active state.");
             toast.error(`Proof upload failed: ${finalize.error}`);
             const reverted = await revertTaskCompletionAfterProofFailure(taskId);
             if (reverted?.error) toast.error(reverted.error);
@@ -455,20 +455,20 @@ export function useTaskDetailProof({
             return;
         }
         if (incompleteSubtasksCount > 0) {
-            toast.error("Complete all subtasks before marking this task complete.");
+            toast.error("Complete all subtasks before marking this event complete.");
             return;
         }
         if (hasIncompletePomoRequirement) {
             const remainingMinutes = Math.ceil(remainingRequiredPomoSeconds / 60);
-            toast.error(`Log ${remainingMinutes} more focus minute${remainingMinutes === 1 ? "" : "s"} before marking this task complete.`);
+            toast.error(`Log ${remainingMinutes} more focus minute${remainingMinutes === 1 ? "" : "s"} before marking this event complete.`);
             return;
         }
         if (hasRunningPomoForTask) {
-            toast.error("Stop the running pomodoro for this task before marking it complete.");
+            toast.error("Stop the running pomodoro for this event before marking it complete.");
             return;
         }
         if (requiresProofForCompletion && !proofDraft && !storedProof && !freshUploadedProofReady) {
-            toast.error("Attach proof before marking this task complete.");
+            toast.error("Attach proof before marking this event complete.");
             return;
         }
 
@@ -527,7 +527,7 @@ export function useTaskDetailProof({
             const uploadTarget = mutationResult?.proofUploadTarget;
 
             if (!uploadTarget) {
-                setProofUploadError("Proof upload target missing. Task reverted to active state.");
+                setProofUploadError("Proof upload target missing. Event reverted to active state.");
                 toast.error("Proof upload failed: Upload target missing.");
                 const reverted = await revertTaskCompletionAfterProofFailure(taskState.id);
                 if (reverted?.error) toast.error(reverted.error);
@@ -643,7 +643,7 @@ export function useTaskDetailProof({
                 void purgeLocalProofMedia(taskState.id);
                 toast.success(
                     reopensTask
-                        ? `Proof removed. Your task has been moved to ${restoredStatus.toLowerCase()}.`
+                        ? `Proof removed. Your event has been moved to ${restoredStatus.toLowerCase()}.`
                         : "Proof removed."
                 );
                 refreshInBackground();

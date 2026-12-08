@@ -1,10 +1,11 @@
 "use server";
 
+import { validateEventRange } from "@/lib/calendar/event-range";
 import { revalidatePath } from "next/cache";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { type Database } from "@/lib/types";
+import { ensureEventOccurrences, validateEventRecurrence, type EventRecurrence } from "@/lib/event-series";
+import { type Database, type Task } from "@/lib/types";
 import { resolveWebUserClientInstanceId } from "@/lib/user-client-instance";
 import { parseProofRequiredFromTitle, parseTaskDescription } from "@/lib/task-title-parser";
 import {
@@ -42,7 +43,7 @@ import {
     EVENT_END_NOT_AFTER_START_ERROR,
 } from "./helpers";
 
-export async function createTaskSimple(title: string, subtasksInput?: string[]) {
+export async function createTaskSimple(title: string, subtasksInput?: string[], deadlineIso?: string, schedule?: { startIso: string; endIso: string; recurrence?: EventRecurrence }) {
     const parsedDescription = parseTaskDescription(title);
     const parserSourceTitle = parsedDescription.taskInput;
     const parsedTaskSimple = createTaskSchema.safeParse({ title: parserSourceTitle });
@@ -66,6 +67,20 @@ export async function createTaskSimple(title: string, subtasksInput?: string[]) 
     const googleEventColorId = normalizedTitle.googleSyncForTask ? colorSelection.colorId : null;
     if (!normalizedTitle.normalizedTitle) {
         return { error: TITLE_REQUIRED_ERROR };
+    }
+
+    if (deadlineIso !== undefined) {
+        if (!Number.isFinite(Date.parse(deadlineIso))) return { error: INVALID_DEADLINE_ERROR };
+        if (Date.parse(deadlineIso) <= Date.now()) return { error: PAST_DEADLINE_ERROR };
+        if (!schedule && (normalizedTitle.googleSyncForTask || normalizedTitle.isStrict)) {
+            return { error: "Create a regular task here. Use the Tasks page to create an event." };
+        }
+    }
+
+    if (schedule) {
+        const rangeError = validateEventRange(Date.parse(schedule.startIso), Date.parse(schedule.endIso));
+        if (rangeError) return { error: rangeError };
+        if (!deadlineIso || Date.parse(schedule.endIso) > Date.parse(deadlineIso)) return { error: "The event must end by its accountability deadline." };
     }
 
     const normalizedSubtasks = normalizeSubtaskTitles(subtasksInput ?? []);
@@ -106,7 +121,7 @@ export async function createTaskSimple(title: string, subtasksInput?: string[]) 
     const { AI_PROFILE_ID: AI_ID_SIMPLE } = await import("@/lib/ai-voucher/constants");
 
     const defaultTaskDeadlineTime = (profileDefaults as any)?.default_task_deadline_time as string | undefined;
-    let deadline = getDefaultTaskDeadline(defaultTaskDeadlineTime);
+    let deadline = deadlineIso ? new Date(deadlineIso) : getDefaultTaskDeadline(defaultTaskDeadlineTime);
     let eventStartAtIso: string | null = null;
     let eventEndAtIso: string | null = null;
     let shouldAutoCompletePastEvent = false;
@@ -132,7 +147,18 @@ export async function createTaskSimple(title: string, subtasksInput?: string[]) 
             eventResolution.endDate.getTime() <= creationNow.getTime();
     }
 
-    const finalRequiresProofSimple = defaultVoucherId === AI_ID_SIMPLE ? true : requiresProof;
+    const finalRequiresProofSimple = defaultVoucherId === AI_ID_SIMPLE || requiresProof || Boolean((profileDefaults as { default_requires_proof_for_all_tasks?: boolean } | null)?.default_requires_proof_for_all_tasks);
+    if (schedule?.recurrence) {
+        const repeatError=validateEventRecurrence(schedule.recurrence);
+        if(repeatError)return {error:repeatError};
+        const { data: taskId,error }=await (supabase as unknown as SupabaseClient).rpc("create_calendar_series",{
+            p_title:normalizedTitle.normalizedTitle,p_description:parsedDescription.description,p_voucher_id:defaultVoucherId,p_failure_cost_cents:defaultFailureCostCents,p_requires_proof:finalRequiresProofSimple,
+            p_start:schedule.startIso,p_end:schedule.endIso,p_deadline:deadline.toISOString(),p_repeat:schedule.recurrence,p_subtasks:normalizedSubtasks.titles,
+        });
+        if(error || !taskId)return {error:error?.message || "Could not create event series."};
+        revalidateTaskSurfaces(String(taskId),user.id);
+        return {success:true,taskId:String(taskId)};
+    }
 
     const { data: task, error } = await (supabase.from("tasks") as any)
         .insert({
@@ -144,6 +170,8 @@ export async function createTaskSimple(title: string, subtasksInput?: string[]) 
             failure_cost_cents: defaultFailureCostCents,
             requires_proof: finalRequiresProofSimple,
             deadline: deadline.toISOString(),
+            event_start_at: schedule?.startIso,
+            event_end_at: schedule?.endIso,
             status: shouldAutoCompletePastEvent ? "ACCEPTED" : "ACTIVE",
             marked_completed_at: shouldAutoCompletePastEvent ? creationNowIso : null,
             voucher_response_deadline: null,
@@ -182,19 +210,20 @@ export async function createTaskSimple(title: string, subtasksInput?: string[]) 
 export async function getCachedActiveTasksForUser(userId: string) {
     if (!userId) return [];
 
-    const supabaseAdmin = createAdminClient();
-    const { data, error } = await (supabaseAdmin.from("tasks") as any)
-        .select("*, recurrence_rule:recurrence_rules(paused_at)")
-        .eq("user_id", userId as any)
-        .in("status", ["ACTIVE", "POSTPONED"])
-        .order("deadline", { ascending: true });
-
-    if (error) {
-        console.error("Failed to load active tasks:", error.message);
-        return [];
+    const supabase=await createClient();
+    const { data:{user} }=await supabase.auth.getUser();
+    if(user?.id!==userId)return [];
+    const now=new Date();
+    const prepareError=await ensureEventOccurrences(supabase as unknown as SupabaseClient,userId,new Date(now.getTime()-86400000),new Date(now.getTime()+365*86400000));
+    if(prepareError)throw new Error(prepareError);
+    const tasks: Task[]=[];
+    for(let page=0;page<100;page++){
+        const {data,error}=await supabase.from("tasks").select("*, recurrence_rule:recurrence_rules(paused_at)").eq("user_id",userId).in("status",["ACTIVE","POSTPONED"]).order("deadline",{ascending:true}).order("id",{ascending:true}).range(page*500,(page+1)*500-1);
+        if(error)throw new Error(error.message);
+        tasks.push(...(data || []));
+        if(!data || data.length<500)return tasks;
     }
-
-    return (data as any[]) || [];
+    throw new Error("Too many upcoming events. Narrow the date range.");
 }
 
 export async function createTask(formData: FormData) {
@@ -402,20 +431,6 @@ export async function createTask(formData: FormData) {
             time_of_day: timeOfDay
         };
 
-        const initialDeadlineLocalDate = new Intl.DateTimeFormat("en-CA", {
-            timeZone: userTimezone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-        }).format(initialDeadlineDate);
-        const initialOccurrenceDate = timeOfDay === "00:00"
-            ? (() => {
-                const date = new Date(`${initialDeadlineLocalDate}T12:00:00.000Z`);
-                date.setUTCDate(date.getUTCDate() - 1);
-                return date.toISOString().slice(0, 10);
-            })()
-            : initialDeadlineLocalDate;
-
         const { data: rule, error: ruleError } = await (supabase.from(RecurrenceRuleTable) as any)
             .insert({
                 user_id: (user as any).id,
@@ -432,7 +447,6 @@ export async function createTask(formData: FormData) {
                 google_event_color_id: googleEventColorId,
                 manual_reminder_offsets_ms: manualReminderOffsetsMs,
                 alarm_reminder_offsets_ms: alarmReminderOffsetsMs,
-                last_generated_date: initialOccurrenceDate
             })
             .select()
             .single();
@@ -555,6 +569,10 @@ export async function createTask(formData: FormData) {
 
     await enqueueGoogleCalendarUpsert((user as any).id, (task as any).id);
 
+    if(recurrenceRuleId){
+        const prepareError=await ensureEventOccurrences(supabase as unknown as SupabaseClient,user.id,new Date(Date.now()-86400000),new Date(Date.now()+90*86400000));
+        if(prepareError)console.error("Could not prepare recurring event cache",prepareError);
+    }
     invalidatePendingVoucherRequestsCache(voucherId);
     revalidatePath("/friends");
     revalidateTaskSurfaces((task as any).id, (user as any).id);
