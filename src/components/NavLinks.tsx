@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarDays, Users, ListTodo, Wallet, X } from "lucide-react";
-
-import styles from "./NavLinks.module.css";
+import { CalendarDays, Users } from "lucide-react";
 
 import { haptics } from "@/lib/haptics";
 import { createClient } from "@/lib/supabase/client";
@@ -31,38 +29,6 @@ type IdleWindow = Window & {
 };
 
 export function NavLinks({ userId, username = "User", avatarUrl = null }: NavLinksProps) {
-    const [expanded, setExpanded] = useState(false);
-    const navigationRef = useRef<HTMLElement>(null);
-    const triggerRef = useRef<HTMLButtonElement>(null);
-    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const cancelClose = useCallback(() => {
-        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-    }, []);
-    const closeNavigation = useCallback(() => {
-        cancelClose();
-        setExpanded(false);
-    }, [cancelClose]);
-
-    useEffect(() => {
-        if (!expanded) return;
-        const onOutside = (event: PointerEvent) => {
-            if (!navigationRef.current?.contains(event.target as Node)) closeNavigation();
-        };
-        const onEscape = (event: KeyboardEvent) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            closeNavigation();
-            triggerRef.current?.focus();
-        };
-        document.addEventListener("pointerdown", onOutside);
-        document.addEventListener("keydown", onEscape);
-        return () => {
-            document.removeEventListener("pointerdown", onOutside);
-            document.removeEventListener("keydown", onEscape);
-        };
-    }, [expanded, closeNavigation]);
-    useEffect(() => () => cancelClose(), [cancelClose]);
-
     const pathname = usePathname();
     const router = useRouter();
     const prefetchedHrefsRef = useRef<Set<string>>(new Set());
@@ -241,7 +207,7 @@ export function NavLinks({ userId, username = "User", avatarUrl = null }: NavLin
 
     const links = useMemo(
         () => [
-            { href: "/tasks", label: "Events" },
+            { href: "/tasks", label: "Tasks" },
             { href: "/calendar", label: "Calendar" },
             { href: "/friends", label: "Friends", badge: friendsBadgeCount > 0 ? friendsBadgeCount : undefined },
             { href: "/ledger", label: "Ledger" },
@@ -299,84 +265,121 @@ export function NavLinks({ userId, username = "User", avatarUrl = null }: NavLin
     }, [links, prefetchLink]);
 
     return (
-        <nav
-            ref={navigationRef}
-            aria-label="Primary"
-            className={styles.island}
-            data-expanded={expanded}
-            onPointerEnter={(event) => {
-                cancelClose();
-                if (event.pointerType === "mouse") setExpanded(true);
-            }}
-            onPointerLeave={() => {
-                cancelClose();
-                closeTimerRef.current = setTimeout(() => {
-                    if (!navigationRef.current?.contains(document.activeElement)) setExpanded(false);
-                }, 180);
-            }}
-            onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) closeNavigation();
-            }}
-        >
-            <div className={styles.surface} aria-hidden="true" />
-            <button
-                ref={triggerRef}
-                type="button"
-                className={styles.trigger}
-                aria-label={expanded ? "Close navigation" : "Open navigation"}
-                aria-expanded={expanded}
-                aria-controls="radial-navigation"
-                onClick={() => { cancelClose(); setExpanded((value) => !value); }}
-                onKeyDown={(event) => {
-                    if (event.key === "ArrowDown") {
-                        event.preventDefault();
-                        setExpanded(true);
-                        requestAnimationFrame(() => navigationRef.current?.querySelector<HTMLAnchorElement>("a")?.focus());
-                    }
-                }}
-            >
-                {expanded && <X size={18} />}
-                {!expanded && (settingsBadgeCount > 0 || friendsBadgeCount > 0) && <span className={styles.notification} />}
-            </button>
-            <div id="radial-navigation" inert={!expanded} className={styles.destinations}>
-                {links.map((link, index) => {
+        <div className="w-full overflow-hidden">
+            <div className="grid w-full grid-cols-5 items-center justify-items-center px-1">
+                {links.map((link) => {
                     const isActive = pathname === link.href || pathname.startsWith(`${link.href}/`);
-                    const Icon = link.href === "/tasks" ? ListTodo : link.href === "/calendar" ? CalendarDays : link.href === "/friends" ? Users : Wallet;
-                    const stackPositions = [[-32, 0, 0], [-16, 0, 0], [0, 0, 0], [16, 0, 0], [32, 0, 0]];
-                    const positions = [[-120, 26], [-85, 100], [0, 130], [85, 100], [120, 26]];
+                    const ariaLabel =
+                        link.badge !== undefined
+                            ? link.href === "/settings"
+                                    ? `${link.label}, ${link.badge} friend request${link.badge === 1 ? "" : "s"}`
+                                : `${link.label}, ${link.badge} vouch request${link.badge === 1 ? "" : "s"}`
+                            : link.label;
+                    const badgeText =
+                        link.badge !== undefined
+                            ? link.badge > 99
+                                ? "99+"
+                                : String(link.badge)
+                            : null;
+
                     return (
                         <Link
-                            key={link.href}
+                            key={`${link.href}-${link.label}`}
                             href={link.href}
                             prefetch
-                            className={styles.destination}
-                            style={{
-                                "--stack-x": `${stackPositions[index][0]}px`,
-                                "--stack-y": `${stackPositions[index][1]}px`,
-                                "--stack-rotation": `${stackPositions[index][2]}deg`,
-                                "--stack-order": links.length - index,
-                                "--nav-x": `${positions[index][0]}px`,
-                                "--nav-y": `${positions[index][1]}px`,
-                                "--nav-delay": `${index * 25}ms`,
-                            } as React.CSSProperties}
-                            aria-label={link.badge ? `${link.label}, ${link.badge} pending requests` : link.label}
+                            className={`flex h-8 w-full min-w-0 items-center justify-center whitespace-nowrap text-[10px] sm:text-xs font-mono uppercase leading-none tracking-[0.08em] sm:tracking-[0.12em] transition-colors ${isActive ? "text-white font-bold" : "text-slate-400 hover:text-white"
+                                }`}
+                            aria-label={ariaLabel}
                             aria-current={isActive ? "page" : undefined}
                             onMouseEnter={() => prefetchLink(link.href)}
-                            onFocus={() => { cancelClose(); prefetchLink(link.href); }}
+                            onFocus={() => prefetchLink(link.href)}
                             onTouchStart={() => prefetchLink(link.href)}
-                            onClick={() => { haptics.light(); closeNavigation(); }}
+                            onClick={() => haptics.light()}
                         >
-                            <span className={styles.icon}>
-                                {link.href === "/settings" ? (
-                                    avatarUrl ? <img src={avatarUrl} alt="" className={styles.avatar} /> : <span className={styles.initials}>{username.slice(0, 2).toUpperCase()}</span>
-                                ) : <Icon size={20} strokeWidth={1.7} />}
-                                {link.badge !== undefined && <span className={styles.badge}>{link.badge > 99 ? "99+" : link.badge}</span>}
-                            </span>
-                            <span className={styles.label}>{link.label}</span>
+                        <span className="relative inline-flex">
+                            {link.href === "/ledger" ? (
+                                <>
+                                    <span className="sr-only">Ledger</span>
+                                    <span
+                                        aria-hidden
+                                        className="text-emerald-300 text-[20px] leading-none font-semibold normal-case tracking-normal"
+                                        style={{ textShadow: "0 0 8px rgba(52, 211, 153, 0.95), 0 0 14px rgba(52, 211, 153, 0.55)" }}
+                                    >
+                                        {"\u20AC"}
+                                    </span>
+                                    <span
+                                        aria-hidden
+                                        className="text-red-300 text-[20px] leading-none font-semibold normal-case tracking-normal"
+                                        style={{ textShadow: "0 0 8px rgba(248, 113, 113, 0.95), 0 0 14px rgba(248, 113, 113, 0.55)" }}
+                                    >
+                                        {"\u20AC"}
+                                    </span>
+                                </>
+                            ) : link.href === "/calendar" ? (
+                                <>
+                                    <span className="sr-only">Calendar</span>
+                                    <span
+                                        aria-hidden
+                                        className={`inline-flex items-center transition-all ${isActive ? "text-amber-100" : "text-white"}`}
+                                        style={{
+                                            filter: isActive
+                                                ? "drop-shadow(0 0 8px rgba(252, 211, 77, 1)) drop-shadow(0 0 18px rgba(245, 158, 11, 0.95)) drop-shadow(0 0 30px rgba(217, 119, 6, 0.85))"
+                                                : "none",
+                                        }}
+                                    >
+                                        <CalendarDays className="h-5 w-5" />
+                                    </span>
+                                </>
+                            ) : link.href === "/friends" ? (
+                                <span
+                                    aria-hidden
+                                    className={`inline-flex items-center transition-all ${isActive ? "text-blue-100" : "text-white"}`}
+                                    style={{
+                                        textShadow: isActive
+                                            ? "0 0 14px rgba(147, 197, 253, 1), 0 0 30px rgba(59, 130, 246, 1), 0 0 46px rgba(37, 99, 235, 0.98), 0 0 64px rgba(29, 78, 216, 0.9)"
+                                            : "none",
+                                        filter: isActive
+                                            ? "drop-shadow(0 0 10px rgba(147, 197, 253, 1)) drop-shadow(0 0 20px rgba(59, 130, 246, 0.95)) drop-shadow(0 0 32px rgba(29, 78, 216, 0.9))"
+                                            : "none",
+                                    }}
+                                >
+                                    <Users className="h-5 w-5" />
+                                </span>
+                            ) : link.href === "/settings" ? (
+                                <>
+                                    <span className="sr-only">Settings</span>
+                                    <span
+                                        aria-hidden
+                                        className={`inline-flex rounded-full border p-0.5 transition-colors ${isActive ? "border-white" : "border-sky-300"}`}
+                                    >
+                                        <span
+                                            className="block overflow-hidden rounded-full bg-sky-900 text-center text-[8px] font-semibold leading-5 text-sky-100"
+                                            style={{ width: 20, height: 20 }}
+                                        >
+                                            {avatarUrl ? (
+                                                <img
+                                                    src={avatarUrl}
+                                                    alt=""
+                                                    className="block object-cover"
+                                                    style={{ width: "100%", height: "100%" }}
+                                                />
+                                            ) : username.slice(0, 2).toUpperCase()}
+                                        </span>
+                                    </span>
+                                </>
+                            ) : (
+                                link.label
+                            )}
+                            {badgeText !== null && (
+                                <span className="absolute -right-2 -top-1 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-slate-950">
+                                    {badgeText}
+                                </span>
+                            )}
+                        </span>
                         </Link>
                     );
                 })}
             </div>
-        </nav>
+        </div>
     );
 }

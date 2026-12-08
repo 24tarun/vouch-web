@@ -16,7 +16,6 @@ import {
     postponeTask,
     revertTaskCompletionAfterProofFailure,
 } from "@/actions/tasks";
-import { setDashboardTipsHidden } from "@/actions/auth";
 import { getUserReputationScore } from "@/actions/reputation";
 import { DashboardHeaderActions, type DashboardSortMode } from "@/components/DashboardHeaderActions";
 import { TaskInput, type TaskInputCreatePayload } from "@/components/TaskInput";
@@ -80,7 +79,6 @@ interface DashboardClientProps {
     deadlineFinalWarningEnabled: boolean;
     userId: string;
     username: string;
-    initialHideTips: boolean;
     alwaysShowActiveTasks: boolean;
     futureTaskVisibility?: FutureTaskVisibility;
     showPastTasks?: boolean;
@@ -201,7 +199,6 @@ export default function DashboardClient({
     alarmNotificationsEnabled = false,
     deadlineFinalWarningEnabled,
     userId,
-    initialHideTips,
     alwaysShowActiveTasks,
     futureTaskVisibility = DEFAULT_FUTURE_TASK_VISIBILITY,
     showPastTasks = true,
@@ -226,8 +223,6 @@ export default function DashboardClient({
     const [deletingTaskIds, setDeletingTaskIds] = useState<Set<string>>(new Set());
     const [proofByTaskId, setProofByTaskId] = useState<Record<string, TaskProofDraft>>({});
     const [proofUploadErrors, setProofUploadErrors] = useState<Record<string, string>>({});
-    const [tipsHidden, setTipsHidden] = useState(initialHideTips);
-    const [isTogglingTips, setIsTogglingTips] = useState(false);
     const [sortMode, setSortMode] = useState<DashboardSortMode>("deadline_asc");
     const [isTaskSearchOpen, setIsTaskSearchOpen] = useState(false);
     const [taskSearchQuery, setTaskSearchQuery] = useState("");
@@ -302,10 +297,6 @@ export default function DashboardClient({
             return next.size === prev.size ? prev : next;
         });
     }, [split]);
-
-    useEffect(() => {
-        setTipsHidden(initialHideTips);
-    }, [initialHideTips]);
 
     useEffect(() => {
         proofByTaskIdRef.current = proofByTaskId;
@@ -1105,32 +1096,6 @@ export default function DashboardClient({
         </Link>
     );
 
-    const handleToggleTips = async () => {
-        if (isTogglingTips) return;
-        const nextTipsHidden = !tipsHidden;
-        setIsTogglingTips(true);
-
-        const result = await runOptimisticMutation({
-            captureSnapshot: () => ({ tipsHidden }),
-            applyOptimistic: () => {
-                setTipsHidden(nextTipsHidden);
-            },
-            runMutation: () => setDashboardTipsHidden(nextTipsHidden),
-            rollback: (snapshot) => {
-                setTipsHidden(snapshot.tipsHidden);
-            },
-            onSuccess: () => {
-                refreshInBackground();
-            },
-        });
-
-        if (!result.ok) {
-            refreshInBackground();
-        }
-
-        setIsTogglingTips(false);
-    };
-
     const handleToggleTaskSearch = () => {
         setIsTaskSearchOpen((previous) => {
             if (previous) {
@@ -1166,11 +1131,6 @@ export default function DashboardClient({
                 <div className="flex items-center justify-between">
                     <span />
                     <DashboardHeaderActions
-                        tipsVisible={!tipsHidden}
-                        onToggleTips={() => {
-                            void handleToggleTips();
-                        }}
-                        isTogglingTips={isTogglingTips}
                         sortMode={sortMode}
                         onSortModeChange={setSortMode}
                         isTaskSearchOpen={isTaskSearchOpen}
@@ -1212,27 +1172,6 @@ export default function DashboardClient({
                 selfUserId={userId}
                 onCreateTaskOptimistic={handleCreateTaskOptimistic}
             />
-            {!tipsHidden && (
-                <div className="space-y-1 px-1 text-xs text-slate-400 font-mono uppercase tracking-wider">
-                    <p>Parser tips:</p>
-                    <p>Time: use @20:45, @2045, or @8</p>
-                    <p>Date: use 28th, 05/03, 5/3, or 05/03/2026</p>
-                    <p>If date has no @time, deadline defaults to end of day</p>
-                    <p>Events: add -event with -start or -end (e.g., -start930, -end09:30)</p>
-                    <p>Event auto-fill: -start uses default duration for end, and -end backfills start</p>
-                    <p>Event colors: type -color, then pick an alias (e.g., -pink, -blue)</p>
-                    <p>Color tags work only with -event and sync as Google event colors</p>
-                    <p>Timer: use timer 25 (minutes from now)</p>
-                    <p>Reminder: use remind@20, remind@2200, or remind@08:30</p>
-                    <p>Pomodoro: use pomo 75 (max 120)</p>
-                    <p>Proof required: use -proof (blocks completion until proof is attached)</p>
-                    <p>Voucher: use vouch bob or .v bob</p>
-                    <p>Subtasks: separate with /</p>
-                    <p>Ticking an event marks it complete instantly</p>
-                    <p>A new event can be deleted within 1 hour</p>
-                    <p> hide tips with the bulb botton </p>
-                </div>
-            )}
 
             {isTaskSearchActive ? (
                 <div className="space-y-2">

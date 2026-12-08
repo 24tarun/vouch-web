@@ -412,7 +412,7 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
     }, [picker, postpone, changeView, view, viewMenuOpen]);
 
     if (!weekStart || !now || !visibleRange) {
-        return <div data-calendar-page className="h-[calc(100dvh-env(safe-area-inset-top))] animate-pulse bg-slate-900/60" />;
+        return <div data-calendar-page className="h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top))] animate-pulse bg-slate-900/60" />;
     }
 
     const isCurrentWeek = calendarViewTitle(now, view) === calendarViewTitle(weekStart, view);
@@ -420,7 +420,7 @@ export function CalendarClient({ userId, initial }: { userId: string; initial?: 
     const popoverItem = popoverBlock && model ? model.itemsByKey.get(blockItemKey(popoverBlock)) : null;
 
     return (
-        <div data-calendar-page className="flex h-[calc(100dvh-env(safe-area-inset-top))] min-h-[560px] flex-col px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6">
+        <div data-calendar-page className="flex h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top))] min-h-[560px] flex-col px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6">
             <div className="flex min-h-20 shrink-0 flex-wrap items-center gap-1">
                 <button
                     type="button"

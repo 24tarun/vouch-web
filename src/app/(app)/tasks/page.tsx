@@ -44,7 +44,7 @@ export default async function DashboardPage() {
         getFriends(),
         supabase
             .from("profiles")
-            .select("currency, default_failure_cost_cents, default_voucher_id, default_requires_proof_for_all_tasks, default_pomo_duration_minutes, default_event_duration_minutes, default_task_deadline_time, deadline_one_hour_warning_enabled, deadline_final_warning_enabled, web_notifications_enabled, username, hide_tips, always_show_active_tasks, show_future_tasks, future_tasks_horizon_days, show_past_tasks, auto_submit_after_proof_upload, timezone")
+            .select("currency, default_failure_cost_cents, default_voucher_id, default_requires_proof_for_all_tasks, default_pomo_duration_minutes, default_event_duration_minutes, default_task_deadline_time, deadline_one_hour_warning_enabled, deadline_final_warning_enabled, web_notifications_enabled, username, always_show_active_tasks, show_future_tasks, future_tasks_horizon_days, show_past_tasks, auto_submit_after_proof_upload, timezone")
             .eq("id", userId || "")
             .maybeSingle()
             .then((result) => { console.log("[tasks/page] profileDefaults result:", JSON.stringify(result)); return result.data; }),
@@ -73,7 +73,6 @@ export default async function DashboardPage() {
         deadline_final_warning_enabled: boolean | null;
         web_notifications_enabled: boolean | null;
         username: string | null;
-        hide_tips: boolean | null;
         always_show_active_tasks: boolean | null;
         show_future_tasks: boolean | null;
         future_tasks_horizon_days: number | null;
@@ -104,7 +103,6 @@ export default async function DashboardPage() {
         profileDefaults?.username?.trim() ||
         ((user?.user_metadata as { username?: string } | undefined)?.username?.trim() ?? "") ||
         (user?.email?.split("@")[0] ?? "there");
-    const initialHideTips = profileDefaults?.hide_tips ?? false;
     const alwaysShowActiveTasks = profileDefaults?.always_show_active_tasks ?? false;
     const futureTaskVisibility = readFutureTaskVisibility(profileDefaults);
     const showPastTasks = profileDefaults?.show_past_tasks ?? true;
@@ -184,7 +182,6 @@ export default async function DashboardPage() {
             alarmNotificationsEnabled={alarmNotificationsEnabled}
             userId={userId || ""}
             username={username}
-            initialHideTips={initialHideTips}
             alwaysShowActiveTasks={alwaysShowActiveTasks}
             futureTaskVisibility={futureTaskVisibility}
             showPastTasks={showPastTasks}
