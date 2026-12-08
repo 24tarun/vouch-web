@@ -241,30 +241,32 @@ export async function addFriend(formData: FormData) {
     const { data: existing } = await supabase
         .from("friendships" as any)
         .select("*")
-        .eq("user_id", (user as any).id)
-        .eq("friend_id", friendProfile.id as any)
+        .eq("user_id", user.id)
+        .eq("friend_id", friendProfile.id)
         .single();
 
     if (existing) {
         return { error: "Already friends with this user" };
     }
 
-    const supabaseAdmin = createAdminClient();
+    // The legacy schema lacks the relationship metadata required by Supabase's insert overload.
+    const supabaseAdmin = createAdminClient() as unknown as SupabaseClient;
+    type FriendshipInsert = Database["public"]["Tables"]["friendships"]["Insert"];
 
-    const { error: error1 } = await supabaseAdmin.from("friendships" as any).insert({
-        user_id: (user as any).id,
+    const { error: error1 } = await supabaseAdmin.from("friendships").insert({
+        user_id: user.id,
         friend_id: friendProfile.id,
-    });
+    } satisfies FriendshipInsert);
 
     if (error1 && error1.code !== '23505') {
         console.error("Failed to create friendship (user->friend):", error1);
         return { error: "Failed to add friend" };
     }
 
-    const { error: error2 } = await supabaseAdmin.from("friendships" as any).insert({
+    const { error: error2 } = await supabaseAdmin.from("friendships").insert({
         user_id: friendProfile.id,
-        friend_id: (user as any).id,
-    });
+        friend_id: user.id,
+    } satisfies FriendshipInsert);
 
     if (error2 && error2.code !== '23505') {
         console.error("Failed to create reciprocal friendship (friend->user):", error2);
